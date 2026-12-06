@@ -4,9 +4,15 @@
 
 import { join, normalize, sep } from "node:path";
 import { generatePattern, generateAnimation } from "./ai.ts";
+import { scan, status, sendPackets, isPrivateIp, validCommand } from "./lan.ts";
 
 const WEB_DIR = join(import.meta.dir, "..", "web");
 const PORT = Number(process.env.PORT ?? 8787);
+const HOST = process.env.GOVEE_HOST ?? "127.0.0.1";
+// Wi-Fi control only when this server runs on the lights' own network, which
+// is the loopback default. A public deploy (Railway binds 0.0.0.0) can't reach
+// them anyway and must not become a UDP sender, so there the page uses Bluetooth.
+const LAN = HOST === "127.0.0.1" || HOST === "localhost" || process.env.CLOUDGRID_LAN === "1";
 
 function json(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data, null, 2), {
@@ -21,7 +27,7 @@ const server = Bun.serve({
   // server-side; binding to 0.0.0.0 (Bun's default) would turn it into an
   // unauthenticated, key-spending generation proxy for the whole LAN. Set
   // GOVEE_HOST=0.0.0.0 explicitly only if you really want network access.
-  hostname: process.env.GOVEE_HOST ?? "127.0.0.1",
+  hostname: HOST,
   async fetch(req) {
     const url = new URL(req.url);
 
@@ -48,6 +54,28 @@ const server = Bun.serve({
       }
     }
 
+    // Wi-Fi relay (server/lan.ts). GET scan lists the H703 lights on the LAN;
+    // POST send relays one scene's packets; POST status asks a light if it's there.
+    if (LAN && url.pathname === "/api/lan/scan" && req.method === "GET") {
+      return json({ lights: await scan() });
+    }
+    if (LAN && (url.pathname === "/api/lan/send" || url.pathname === "/api/lan/status") && req.method === "POST") {
+      // A JSON content type makes any other site's request preflight, which
+      // this server never approves, so only CloudGrid's own page can drive the lights.
+      if (!(req.headers.get("content-type") ?? "").includes("application/json")) return json({ error: "Expected application/json" }, 415);
+      let body: { ip?: unknown; command?: unknown };
+      try { body = (await req.json()) as typeof body; } catch { return json({ error: "Bad JSON" }, 400); }
+      const ip = String(body.ip ?? "");
+      if (!isPrivateIp(ip)) return json({ error: "ip must be a private LAN address" }, 400);
+      if (url.pathname === "/api/lan/status") {
+        const st = await status(ip);
+        return st ? json({ status: st }) : json({ error: "No reply from " + ip }, 504);
+      }
+      if (!validCommand(body.command)) return json({ error: "command must be 1-64 base64 20-byte packets" }, 400);
+      await sendPackets(ip, body.command);
+      return json({ ok: true });
+    }
+
     if (url.pathname === "/api/health") {
       return json({ ok: true });
     }
@@ -67,4 +95,4 @@ const server = Bun.serve({
   },
 });
 
-console.log(`CloudGrid running on http://localhost:${server.port}`);
+console.log(`CloudGrid running on http://localhost:${server.port}` + (LAN ? " (Wi-Fi relay on)" : ""));

@@ -2,7 +2,7 @@
 
 **A browser-based lighting editor that turns Govee dot strings into a programmable canvas.**
 
-CloudGrid maps two-dimensional designs onto physical light strands and controls them directly over Web Bluetooth. Built for a 270-light H703B ceiling installation, it combines a pixel editor, multi-controller calibration, animation playback, and a reverse-engineered Bluetooth scene encoder.
+CloudGrid maps two-dimensional designs onto physical light strands and controls them over your local Wi-Fi, falling back to Web Bluetooth. Built for a 270-light H703B ceiling installation, it combines a pixel editor, multi-controller calibration, animation playback, and a reverse-engineered Bluetooth scene encoder.
 
 Lighting control runs locally, without a Govee cloud account or API key. Optional AI generation adds text-to-pattern and text-to-animation tools.
 
@@ -18,9 +18,10 @@ I reverse-engineered the device's Bluetooth scene protocol from packet captures 
 | --- | --- |
 | Design editor | Brush, eraser, fill, line, rectangle, box selection, grid-cell eyedropper, and undo/redo |
 | Color control | Per-cell and master brightness, editable approved-color palette, optional palette snapping, and pattern generators |
-| Physical calibration | Movable strand blocks, reverse and serpentine wiring, transpose and flips, controller identification, and segment-walk tools |
-| Multiple controllers | One shared canvas, per-controller scene encoding, independent Bluetooth connections, and reconnect handling |
-| Motion | Persistent on-device effects, browser-streamed animations, directional scrolling, and GIF/video import |
+| Physical calibration | Strands grouped by light, wiring set the way WLED and xLights describe it (first-dot corner, run direction, zigzag), rotate and drag placement, Box and Wire path test patterns on the lights, flash and walk, and setup export/import |
+| Multiple controllers | One shared canvas, per-controller scene encoding, independent connections, reconnect handling, custom names, click-to-flash, and reordering |
+| Connection | Wi-Fi through the local server's UDP relay by default; Web Bluetooth when no relay or light is reachable |
+| Motion | Persistent on-device effects, Govee's 67 built-in scenes (recolorable, with speed levels), custom scenes built from scratch (Rainbow, Wave, Sparkle, Twinkle, Confetti, Fireflies, Comet, Marquee and more), with Prev/Next to step through every scene, browser-streamed animations, directional scrolling, and GIF/video import |
 | Design sources | Image sampling, optional AI-generated grids and looping animations, and saved scenes with JSON import/export |
 | Diagnostics | Decoded-scene preview, BLE timing instrumentation, and clickable animation tests under **View** |
 
@@ -40,11 +41,33 @@ The H703B uses 20-byte Bluetooth packets with XOR checksums. CloudGrid builds mu
 
 The encoder and decoder live in [web/cloudgrid-core.js](web/cloudgrid-core.js). The streamed preview decodes the same scene data prepared for transmission, allowing tests to check mapping and encoding together. Utilities in [tools/](tools/) decode BTSnoop captures, reassemble scene streams, and inspect captured device scenes.
 
-### Two animation paths
+### Wi-Fi control
+
+The H703B also speaks Govee's LAN protocol: JSON over UDP, with discovery on multicast `239.255.255.250:4001` and commands to the light on port 4003. Its `ptReal` command carries the same 20-byte packets as Bluetooth, base64-encoded. That comes from the Govee Home app's code and has been checked on the ceiling. A whole scene goes out as one datagram. A browser can't send UDP, so [server/lan.ts](server/lan.ts) relays it from the Bun server.
+
+The relay only runs when the server is bound to loopback (the local default), because a cloud deploy can't reach a home network. On Railway the page uses Bluetooth. The H703B must be on the same network with LAN control enabled in the Govee app.
+
+Every frame needs the commit packet. Measured on the ceiling over Wi-Fi, a one-dot frame streamed to all three controllers was smooth at 5 fps and skipped at 8 fps. The limit is the controller, not the network: the relay's round trip stayed under 12 ms.
+
+### Govee scenes
+
+Govee's own scenes (Aurora, Fire, Wave and the rest) are programs the controller runs itself. Each is a short parameter blob from Govee's public scene library, snapshotted into [web/govee-scenes.js](web/govee-scenes.js) by `bun tools/fetch-scenes.ts`. The app uploads the blob as an `a3` stream of type `0x02`, then starts it with `33 05 04 <scene code>`. Once sent, the light animates on its own, with no streaming and no frame-rate limit.
+
+A blob is a list of layers. Each layer is one effect over an area of the strand: a brightness pulse, a list of colors with how they change, and motion inside and across the area. The field layout comes from the Govee Home app's scene model (`ParamsV2.RgbICEffect`). That makes two edits safe:
+
+- **Use my colours** swaps the design's colors into every layer. Black gaps and white sparkles stay.
+- **Speed** applies the scene's own speed levels, the same bytes the app patches.
+
+Checked on the ceiling over Wi-Fi: Aurora as-is, Aurora in pink/orange/purple, Fire at its slowest and fastest speeds, and Wave in a red design's colors, on all three controllers. The grid preview shows the scene's colors with approximate motion.
+
+**Custom scenes** are recipes CloudGrid writes itself, from the colours on the grid, a speed and a direction. The format, which fields were confirmed on the ceiling, and the measured speed scale are in [docs/scene-recipes.md](docs/scene-recipes.md). Unlike library scenes, their grid preview is an emulation of the recipe: the comet's dots move where the real ones do.
+
+### Three animation paths
 
 | Mode | Execution | Behavior |
 | --- | --- | --- |
 | On-device effects | Light controller | Static, Gradient, Breathe, Twinkle, Cycle, Clockwise, and Counter-CW; continue independently of the browser |
+| Govee and custom scenes | Light controller | Layered scene recipes, sent once; continue independently of the browser |
 | Live animations | Browser over BLE | Procedural effects, scrolling designs, imported media, and AI frame sequences; require an active tab and connection |
 
 Static is the default. Native motion previews are approximations; rotational previews move dot positions along the strand. Streamed frames are sent sequentially, waiting for writes to finish before advancing.
@@ -68,7 +91,7 @@ bun install
 bun run dev
 ```
 
-Open **http://localhost:8787**. Connect a device from the Lights card, calibrate the layout, and start painting. Use **+ Add light** to attach another controller to the canvas.
+Open **http://localhost:8787** and press **Connect device**. Every free light slot connects over Wi-Fi in one click when the lights are on your network; otherwise the Bluetooth chooser opens. Use **+ Add light** to attach another controller. In the Lights card, click a light's name to flash it on the ceiling, click its label to rename it, and use ↑ to swap it with the light above.
 
 On Windows with WSL, run Bun inside WSL and open the app in your Windows browser. Use `localhost`, not the network IP, because Web Bluetooth requires a secure context.
 
@@ -92,11 +115,12 @@ Painting, calibration, imports, and Bluetooth control work without an AI key.
 ```text
 Browser editor
   ├─ Design + brightness + layout mapping
-  │    └─ Per-controller scenes → BLE encoder → Web Bluetooth → H703B
+  │    └─ Per-controller scenes → packet encoder ─┬─ /api/lan/send → Bun UDP relay → H703B (Wi-Fi)
+  │                                               └─ Web Bluetooth → H703B (fallback)
   │                              └─ Scene decoder → streamed preview
   └─ Optional generation request → Bun /api/generate → AI provider
 
-Bun serves the frontend and API from one process on localhost:8787.
+Bun serves the frontend, API and Wi-Fi relay from one process on localhost:8787.
 ```
 
 The server uses Bun's standard library with **no runtime npm dependencies**. The frontend uses JavaScript and a vendored design-component runtime that loads React from a CDN; there is no frontend build step. CDN-loaded scripts and fonts mean the application is not fully self-contained offline.
@@ -106,8 +130,10 @@ The server uses Bun's standard library with **no runtime npm dependencies**. The
 | [web/CloudGrid.dc.html](web/CloudGrid.dc.html) | Editor UI, calibration, scene management, and playback |
 | [web/cloudgrid-core.js](web/cloudgrid-core.js) | BLE transport, scene encoder/decoder, layout mapping, and image sampling |
 | [web/captured-scenes.js](web/captured-scenes.js) | Captured native device scenes |
+| [web/govee-scenes.js](web/govee-scenes.js) | Snapshot of Govee's H703B scene library (generated) |
 | [server/index.ts](server/index.ts) | Static file server and generation endpoint |
 | [server/ai.ts](server/ai.ts) | Static and animated pattern generation |
+| [server/lan.ts](server/lan.ts) | Govee LAN discovery, status and `ptReal` relay |
 | [tools/](tools/) | Protocol analysis utilities and automated checks |
 
 ## Development and verification
@@ -117,9 +143,11 @@ Run the deterministic protocol and layout checks:
 ```bash
 bun tools/test-emulator.ts
 bun tools/test-layout.ts
+bun tools/test-lan.ts
+bun tools/test-scenes.ts
 ```
 
-These exercise scene encode/decode round trips, single-controller compatibility, multi-controller segment ownership, and coordinate mapping. They do not verify radio reliability or physical lighting output.
+These exercise scene encode/decode round trips, every library scene's layer round trip against the Govee app's captured packets, single-controller compatibility, multi-controller segment ownership, and coordinate mapping. They do not verify radio reliability or physical lighting output.
 
 [CI](.github/workflows/ci.yml) runs TypeScript checking and Gitleaks secret scanning. Tool versions are pinned in [mise.toml](mise.toml), with dependency update PRs configured through [Renovate](renovate.json). Docker and Railway configuration are also included.
 

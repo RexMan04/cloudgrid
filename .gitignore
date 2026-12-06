@@ -22,3 +22,4 @@ captures/
 
 # Interceptor verification screenshots (local browser-testing artifacts)
 interceptor-screenshot-*.png
+.playwright-cli/

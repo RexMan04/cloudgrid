@@ -25,6 +25,7 @@
 </style>
 <script src="cloudgrid-core.js"></script>
 <script src="captured-scenes.js"></script>
+<script src="govee-scenes.js"></script>
 </helmet>
 
 <div style="height:100vh; display:flex; flex-direction:column; background:#0b0d10; color:#e6e9ef; font-size:13px; overflow:hidden;">
@@ -49,6 +50,8 @@
           <button onClick="{{ mSave }}" style="{{ dropItem }}"><span>Save scene…</span></button>
           <button onClick="{{ mExport }}" style="{{ dropItem }}"><span>Export library</span></button>
           <label for="cg-import" style="{{ dropItem }}"><span>Import library…</span></label>
+          <button onClick="{{ mExportSetup }}" style="{{ dropItem }}"><span>Export setup</span></button>
+          <label for="cg-import-setup" style="{{ dropItem }}"><span>Import setup…</span></label>
         </div>
       </sc-if>
     </div>
@@ -70,9 +73,6 @@
       <sc-if value="{{ menu.view }}" hint-placeholder-val="{{ false }}">
         <div style="{{ dropStyle }}">
           <button onClick="{{ mIndices }}" style="{{ dropItem }}"><span>Show segment indices</span><span style="{{ ixMark }}">✓</span></button>
-          <button onClick="{{ mTranspose }}" style="{{ dropItem }}"><span>Transpose</span><span style="{{ tpMark }}">✓</span></button>
-          <button onClick="{{ mFlipH }}" style="{{ dropItem }}"><span>Flip horizontal</span><span style="{{ fhMark }}">✓</span></button>
-          <button onClick="{{ mFlipV }}" style="{{ dropItem }}"><span>Flip vertical</span><span style="{{ fvMark }}">✓</span></button>
           <div style="height:1px; background:#262b33; margin:4px 6px;"></div>
           <button onClick="{{ mDebug }}" style="{{ dropItem }}"><span>Debugging tools</span><span style="{{ dbgMark }}">✓</span></button>
         </div>
@@ -226,6 +226,49 @@
                 <button onClick="{{ e.onClick }}" style="{{ e.style }}">{{ e.label }}</button>
               </sc-for>
             </div>
+          </div>
+          <div style="{{ cardStyle }}">
+            <div style="display:flex; align-items:center; gap:6px;"><div style="{{ cardHead }}">Govee scenes</div><span onMouseEnter="{{ tipOn.govee }}" onMouseLeave="{{ hideTip }}" style="{{ helpIcon }}">i</span></div>
+            <div style="display:flex; flex-wrap:wrap; gap:7px;">
+              <sc-for list="{{ libCats }}" as="c" hint-placeholder-count="4">
+                <button onClick="{{ c.onClick }}" style="{{ c.style }}">{{ c.label }}</button>
+              </sc-for>
+            </div>
+            <div style="display:flex; flex-wrap:wrap; gap:7px;">
+              <sc-for list="{{ libScenes }}" as="ls" hint-placeholder-count="12">
+                <button onClick="{{ ls.onClick }}" style="{{ ls.style }}">{{ ls.label }}</button>
+              </sc-for>
+            </div>
+            <label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-size:12px; color:#cfd6e0;">
+              <input type="checkbox" checked="{{ libRecolor }}" onChange="{{ onLibRecolor }}" style="width:15px; height:15px; accent-color:#34cf6b; cursor:pointer;" />
+              <span>Use my colours</span>
+            </label>
+            <sc-if value="{{ libHasSpeed }}" hint-placeholder-val="{{ false }}">
+            <div style="display:flex; flex-wrap:wrap; align-items:center; gap:7px;">
+              <span style="font-size:11.5px; color:#8b94a3;">Speed</span>
+              <sc-for list="{{ libSpeeds }}" as="sp" hint-placeholder-count="4">
+                <button onClick="{{ sp.onClick }}" style="{{ sp.style }}">{{ sp.label }}</button>
+              </sc-for>
+            </div>
+            </sc-if>
+          </div>
+          <div style="{{ cardStyle }}">
+            <div style="display:flex; align-items:center; gap:6px;"><div style="{{ cardHead }}">Custom scenes</div><span onMouseEnter="{{ tipOn.custom }}" onMouseLeave="{{ hideTip }}" style="{{ helpIcon }}">i</span></div>
+            <div style="display:flex; flex-wrap:wrap; gap:7px;">
+              <sc-for list="{{ customScenes }}" as="cs" hint-placeholder-count="13">
+                <button onClick="{{ cs.onClick }}" style="{{ cs.style }}">{{ cs.label }}</button>
+              </sc-for>
+            </div>
+            <div style="display:flex; flex-wrap:wrap; gap:7px;">
+              <sc-for list="{{ customDirs }}" as="cd" hint-placeholder-count="2">
+                <button onClick="{{ cd.onClick }}" style="{{ cd.style }}">{{ cd.label }}</button>
+              </sc-for>
+              <span style="flex:1;"></span>
+              <sc-for list="{{ sceneSteps }}" as="ss" hint-placeholder-count="2">
+                <button onClick="{{ ss.onClick }}" style="{{ ss.style }}" title="{{ ss.title }}">{{ ss.label }}</button>
+              </sc-for>
+            </div>
+            <div style="{{ sliderRow }}"><span style="{{ sliderLab }}">Speed</span><input type="range" min="1" max="100" value="{{ customSpeed }}" onInput="{{ onCustomSpeed }}" style="flex:1;" /><span style="{{ sliderVal }}">{{ customSpeed }}</span></div>
           </div>
           </div>
         </sc-if>
@@ -406,8 +449,11 @@
         <sc-for list="{{ lights }}" as="lt" hint-placeholder-count="2">
           <div style="display:flex; align-items:center; gap:8px; background:#0e1116; border:1px solid #232932; border-radius:7px; padding:7px 9px;">
             <span style="{{ lt.dot }}"></span>
-            <span style="font-size:11px; font-weight:600; letter-spacing:.06em; text-transform:uppercase; color:#8b94a3; flex:none;">{{ lt.label }}</span>
-            <span style="font-size:12px; color:#cfd6e0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1; min-width:0;">{{ lt.name }}</span>
+            <span onClick="{{ lt.onRename }}" title="Click to rename" style="font-size:11px; font-weight:600; letter-spacing:.06em; text-transform:uppercase; color:#8b94a3; flex:none; cursor:text;">{{ lt.label }}</span>
+            <span onClick="{{ lt.onFlash }}" title="Click to flash this light on the ceiling" style="font-size:12px; color:#cfd6e0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1; min-width:0; cursor:pointer;">{{ lt.name }}</span>
+            <sc-if value="{{ lt.canUp }}" hint-placeholder-val="{{ false }}">
+              <button onClick="{{ lt.onUp }}" title="Swap with the light above" style="{{ lt.upStyle }}">↑</button>
+            </sc-if>
             <button onClick="{{ lt.onToggle }}" style="{{ lt.btnStyle }}">{{ lt.btnLabel }}</button>
             <sc-if value="{{ lt.canRemove }}" hint-placeholder-val="{{ false }}">
               <button onClick="{{ lt.onRemove }}" style="{{ chipBtnX }}">✕</button>
@@ -438,61 +484,103 @@
       </div>
 
       <div style="{{ cardStyle }}">
-        <div style="display:flex; align-items:center; gap:6px;"><div style="{{ cardHead }}">{{ calibTitle }}</div><span onMouseEnter="{{ tipOn.calibrate }}" onMouseLeave="{{ hideTip }}" style="{{ helpIcon }}">i</span></div>
-        <div style="display:flex; flex-wrap:wrap; gap:6px;">
-          <sc-for list="{{ calibSecs }}" as="cl" hint-placeholder-count="2">
-            <button onClick="{{ cl.onPick }}" style="{{ cl.style }}">{{ cl.label }}</button>
+        <div style="display:flex; align-items:center; gap:6px;"><div style="{{ cardHead }}">Calibrate</div><span onMouseEnter="{{ tipOn.calibrate }}" onMouseLeave="{{ hideTip }}" style="{{ helpIcon }}">i</span></div>
+        <div style="display:flex; flex-wrap:wrap; align-items:center; gap:6px;">
+          <span style="{{ sliderLab }}">Test</span>
+          <sc-for list="{{ patternBtns }}" as="pb" hint-placeholder-count="3">
+            <button onClick="{{ pb.onClick }}" style="{{ pb.style }}">{{ pb.label }}</button>
           </sc-for>
         </div>
-        <div style="display:flex; flex-wrap:wrap; gap:6px;">
-          <button onClick="{{ identify }}" style="{{ nudgeBtn }}">{{ identifyLabel }}</button>
-          <button onClick="{{ walk }}" style="{{ walkBtn }}">{{ walkLabel }}</button>
-        </div>
-        <div style="{{ sliderRow }}">
-          <span style="{{ sliderLab }}">Run length</span>
-          <input type="number" min="1" max="45" value="{{ rows }}" onChange="{{ onRows }}" style="{{ numInput }}" />
-          <span style="font-size:11.5px; color:#6c7686;">LEDs / run</span>
-        </div>
-        <div style="display:flex; flex-wrap:wrap; gap:6px;">
-          <button onClick="{{ mTranspose }}" style="{{ transposeBtn }}">Transpose</button>
-          <button onClick="{{ mFlipH }}" style="{{ flipHBtn }}">Flip ↔</button>
-          <button onClick="{{ mFlipV }}" style="{{ flipVBtn }}">Flip ↕</button>
-        </div>
-        <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
-          <span style="{{ sliderLab }}">Position</span>
-          <input type="number" min="0" value="{{ lightX }}" onChange="{{ onLightX }}" style="{{ numInputSm }}" />
-          <input type="number" min="0" value="{{ lightY }}" onChange="{{ onLightY }}" style="{{ numInputSm }}" />
-          <button onClick="{{ nudgeL }}" style="{{ nudgeBtn }}">◀</button>
-          <button onClick="{{ nudgeU }}" style="{{ nudgeBtn }}">▲</button>
-          <button onClick="{{ nudgeD }}" style="{{ nudgeBtn }}">▼</button>
-          <button onClick="{{ nudgeR }}" style="{{ nudgeBtn }}">▶</button>
-        </div>
-        <button onClick="{{ toggleLayout }}" style="{{ layoutBtn }}">{{ layoutLabel }}</button>
-      </div>
-
-      <div style="{{ cardStyle }}">
-        <div style="display:flex; align-items:center; justify-content:space-between;">
-          <div style="{{ cardHead }}">Sections</div>
-          <button onClick="{{ addSection }}" style="{{ addBtn }}">+ Add</button>
-        </div>
-        <sc-for list="{{ sections }}" as="sec" hint-placeholder-count="2">
-          <div style="display:flex; flex-wrap:wrap; align-items:center; gap:7px; background:#0e1116; border:1px solid #232932; border-radius:7px; padding:8px 9px;">
-            <span style="font-weight:600; font-size:11px; letter-spacing:.06em; text-transform:uppercase; color:#8b94a3; margin-right:2px;">S{{ sec.num }}</span>
-            <input type="number" min="1" max="45" value="{{ sec.length }}" onChange="{{ sec.onLen }}" style="{{ numInputSm }}" />
-            <button onClick="{{ sec.onDev }}" style="{{ sec.devStyle }}">{{ sec.devLabel }}</button>
-            <button onClick="{{ sec.onReverse }}" style="{{ sec.revStyle }}">Reverse</button>
-            <button onClick="{{ sec.onSnake }}" style="{{ sec.snakeStyle }}">Snake</button>
-            <sc-if value="{{ sec.canRemove }}" hint-placeholder-val="{{ false }}">
-              <button onClick="{{ sec.onRemove }}" style="{{ chipBtnX }}">✕</button>
+        <div style="font-size:10.5px; color:#6c7686; line-height:1.4;">{{ patternHint }}</div>
+        <sc-for list="{{ calLights }}" as="lt" hint-placeholder-count="2">
+          <div style="display:flex; flex-direction:column; gap:6px; background:#0e1116; border:1px solid #232932; border-radius:7px; padding:8px 9px;">
+            <div style="display:flex; align-items:center; gap:6px;">
+              <span style="{{ lt.dot }}"></span>
+              <span style="font-weight:600; font-size:11px; letter-spacing:.06em; text-transform:uppercase; color:#8b94a3; flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">{{ lt.title }}</span>
+              <button onClick="{{ lt.onFlash }}" style="{{ smallBtn }}">{{ lt.flashLabel }}</button>
+              <button onClick="{{ lt.onWalk }}" style="{{ lt.walkStyle }}">{{ lt.walkLabel }}</button>
+            </div>
+            <sc-for list="{{ lt.strands }}" as="sd" hint-placeholder-count="2">
+              <div style="display:flex; gap:6px;">
+                <button onClick="{{ sd.onPick }}" style="{{ sd.style }}"><span>{{ sd.label }}</span><span style="color:#6c7686; font-weight:400;">{{ sd.sub }}</span></button>
+                <button onClick="{{ sd.onFlash }}" style="{{ smallBtn }}">Flash</button>
+              </div>
+            </sc-for>
+            <sc-if value="{{ lt.canAdd }}" hint-placeholder-val="{{ false }}">
+              <button onClick="{{ lt.onAdd }}" style="{{ smallBtn }}">+ Add strand</button>
             </sc-if>
           </div>
         </sc-for>
+      </div>
+
+      <div style="{{ cardStyle }}">
+        <div style="{{ cardHead }}">{{ selTitle }}</div>
+        <div style="display:flex; flex-wrap:wrap; align-items:center; gap:6px;">
+          <span style="{{ calLab }}">Light</span>
+          <sc-for list="{{ lightBtns }}" as="lb" hint-placeholder-count="3">
+            <button onClick="{{ lb.onClick }}" style="{{ lb.style }}">{{ lb.label }}</button>
+          </sc-for>
+        </div>
+        <sc-if value="{{ hasPair }}" hint-placeholder-val="{{ false }}">
+          <div style="display:flex; flex-wrap:wrap; align-items:center; gap:6px;">
+            <span style="{{ calLab }}">Output</span>
+            <sc-for list="{{ orderBtns }}" as="ob" hint-placeholder-count="2">
+              <button onClick="{{ ob.onClick }}" style="{{ ob.style }}">{{ ob.label }}</button>
+            </sc-for>
+          </div>
+        </sc-if>
+        <div style="display:flex; flex-wrap:wrap; align-items:center; gap:6px;">
+          <span style="{{ calLab }}">Dots</span>
+          <input type="number" min="1" max="45" value="{{ selDots }}" onChange="{{ onSelDots }}" style="{{ numInputSm }}" />
+          <span style="{{ calLab }}">Per run</span>
+          <input type="number" min="1" max="45" value="{{ selRuns }}" onInput="{{ onSelRuns }}" style="{{ numInputSm }}" />
+        </div>
+        <div style="display:flex; align-items:center; gap:6px;">
+          <span style="{{ calLab }}">First dot</span>
+          <div style="display:grid; grid-template-columns:repeat(2, auto); gap:4px;">
+            <sc-for list="{{ cornerBtns }}" as="cb" hint-placeholder-count="4">
+              <button onClick="{{ cb.onClick }}" style="{{ cb.style }}">{{ cb.label }}</button>
+            </sc-for>
+          </div>
+        </div>
+        <div style="display:flex; flex-wrap:wrap; align-items:center; gap:6px;">
+          <span style="{{ calLab }}">Runs</span>
+          <sc-for list="{{ axisBtns }}" as="ab" hint-placeholder-count="2">
+            <button onClick="{{ ab.onClick }}" style="{{ ab.style }}">{{ ab.label }}</button>
+          </sc-for>
+        </div>
+        <div style="display:flex; flex-wrap:wrap; align-items:center; gap:6px;">
+          <span style="{{ calLab }}">Zigzag</span>
+          <sc-for list="{{ snakeBtns }}" as="zb" hint-placeholder-count="2">
+            <button onClick="{{ zb.onClick }}" style="{{ zb.style }}">{{ zb.label }}</button>
+          </sc-for>
+        </div>
+        <div style="display:flex; flex-wrap:wrap; align-items:center; gap:6px;">
+          <span style="{{ calLab }}">Flip</span>
+          <button onClick="{{ flipStrandH }}" style="{{ smallBtn }}">Flip ↔</button>
+          <button onClick="{{ flipStrandV }}" style="{{ smallBtn }}">Flip ↕</button>
+          <button onClick="{{ rotateStrand }}" style="{{ smallBtn }}">Rotate ↻</button>
+        </div>
+        <div style="display:flex; flex-wrap:wrap; align-items:center; gap:6px;">
+          <span style="{{ calLab }}">Move</span>
+          <button onClick="{{ nudgeL }}" style="{{ smallBtn }}">◀</button>
+          <button onClick="{{ nudgeU }}" style="{{ smallBtn }}">▲</button>
+          <button onClick="{{ nudgeD }}" style="{{ smallBtn }}">▼</button>
+          <button onClick="{{ nudgeR }}" style="{{ smallBtn }}">▶</button>
+        </div>
+        <div style="display:flex; flex-wrap:wrap; gap:6px;">
+          <button onClick="{{ toggleLayout }}" style="{{ layoutBtn }}">{{ layoutLabel }}</button>
+          <sc-if value="{{ canRemoveStrand }}" hint-placeholder-val="{{ false }}">
+            <button onClick="{{ removeStrand }}" style="{{ smallBtn }}">Remove strand</button>
+          </sc-if>
+        </div>
       </div>
     </div>
   </div>
 
   <!-- shared hidden import input for File menu -->
   <input id="cg-import" type="file" accept="application/json" style="display:none;" onChange="{{ onImportScenes }}" />
+  <input id="cg-import-setup" type="file" accept="application/json" style="display:none;" onChange="{{ onImportSetup }}" />
 
   <!-- menu dismiss overlay -->
   <sc-if value="{{ anyMenu }}" hint-placeholder-val="{{ false }}">
@@ -592,6 +680,7 @@ class Component extends DCLogic {
       // tool-local
       fit: "contain", rotate: false, imgSat: 100, imgBright: 100, imgContrast: 100,
       sceneName: "", mediaStatus: "", aiPrompt: "", aiStatus: "", aiBusy: false, aiAnimated: false,
+      libCat: ((window.CG_LIBRARY || [])[0] || {}).category || "", libRecolor: false, libSpeed: null, libActive: null, testPattern: null, customSpeed: 50, customReverse: false,
     };
     // non-render instance state
     this.devices = [null]; // one GoveeDevice per light slot, grows with addLight (see wireDevice)
@@ -612,7 +701,9 @@ class Component extends DCLogic {
       animate: "Streamed from the browser at the Frame rate set in the Device card; previews live on the grid and push per-light motion to the device. Breathe, Wave and Scroll animate your painted design.",
       media: "Load an image, GIF, or video. A still image samples once (use the fit and color sliders); a GIF or video loops live (Chrome/Edge only, capped at 240 frames).",
       ai: "Generates a pattern for the current grid. Needs an AI key in .env (ANTHROPIC_API_KEY or OPENAI_API_KEY); the key never reaches the browser.",
-      calibrate: "Each strand (section) is its own block: pick one, then Flash its light to see which light it is, and Walk the light: a single dot runs along the wire while the matching cell lights on screen. If the two dots move differently, Reverse / Snake the strand, Flip / Transpose it, or drag it with Place strands to where it really hangs.",
+      govee: "Govee's own scenes, run by the light itself: sent once, smooth, and they keep playing after the page closes. Use my colours swaps in the colours painted on the grid (white sparkles and black gaps stay). Painting or pushing a design ends the scene. The grid shows an approximation of the motion.",
+      custom: "Scenes built from scratch in the colours painted on the grid (the selected colour when the grid is empty), run by the light itself like Govee's. Each strand plays its own copy, so a light's two panels mirror each other. Rainbow, Rainbow sparkle, Confetti, Fireflies and Ocean use their own colours. Direction applies to the moving and rolling ones.",
+      calibrate: "Each light has up to 2 strands; each strand is one block on the canvas. Pick a strand, turn on a test pattern, and compare the ceiling with the screen. Box shows which way a strand is turned (red top, green bottom, yellow left, blue right): fix it with Rotate and the arrows, or drag it. Wire path shows where the wire starts and how it runs (white first dot, then green to red): fix it with First dot, Runs and Zigzag. Output swaps which strand a light drives first.",
     };
     // dir bytes confirmed from official-app btsnoop capture (2026-06-23).
     // dir 0x13 is the DIY-scene render mode; SPEED decides its behavior on the
@@ -620,6 +711,15 @@ class Component extends DCLogic {
     // every painted design is pushed); speed > 0 makes it smoothly flow the dot
     // colors into each other (Gradient). Both share dir 0x13, so an effect is
     // identified by id, and the "hold" flag is what forces speed 0 for Static.
+    // Recipes built from scratch (CG.buildRecipe). Which ones were seen on the
+    // ceiling is tracked in docs/scene-recipes.md.
+    this.CUSTOM_SCENES = [
+      { id: "rainbow", label: "Rainbow" }, { id: "rainbowSparkle", label: "Rainbow sparkle" }, { id: "wave", label: "Wave" },
+      { id: "flow", label: "Flow" }, { id: "ocean", label: "Ocean" }, { id: "sparkle", label: "Sparkle" },
+      { id: "twinkle", label: "Twinkle" }, { id: "confetti", label: "Confetti" }, { id: "fireflies", label: "Fireflies" },
+      { id: "comet", label: "Comet" }, { id: "chase", label: "Chase" }, { id: "marquee", label: "Marquee" },
+      { id: "breathe", label: "Breathe" },
+    ];
     this.EFFECTS = [
       { id: "static", label: "Static", dir: 0x13, hold: true },
       { id: "gradient", label: "Gradient", dir: 0x13 },
@@ -641,20 +741,45 @@ class Component extends DCLogic {
       { label: "H-stripes", fn: (_vx, vy, _w, _h, sel) => (vy % 2 ? null : sel) },
       { label: "Checker", fn: (vx, vy, _w, _h, sel) => ((vx + vy) % 2 ? null : sel) },
     ];
+    // Live animations, streamed through the calibration. The controllers show
+    // about 5 frames a second, so every one is a function of TIME (c.t, seconds)
+    // rather than frame count, moves in small steps, and blends between cells
+    // (c.designAtF samples between cells), so motion reads as a glide instead of
+    // jumps. c.k is the Speed slider as a rate (1 = middle).
+    const fr = (x) => x - Math.floor(x);
+    const bump = (d, r) => Math.max(0, 1 - Math.abs(d) / r);
     this.ANIMATIONS = [
-      { id: "rainbow", label: "Rainbow flow", fn: (vx, _vy, c) => hsl(((c.w > 1 ? vx / c.w : 0) + c.frame * 0.03) % 1, 1, 0.5) },
-      { id: "cycle", label: "Color cycle", fn: (_vx, _vy, c) => hsl((c.frame * 0.03) % 1, 1, 0.5) },
-      { id: "chase", label: "Chase", fn: (vx, _vy, c) => (vx === c.frame % c.w ? c.selected : null) },
-      { id: "sparkle", label: "Sparkle", fn: (vx, vy, c) => (((vx * 73 + vy * 131 + c.frame * 977) % 97) < 12 ? c.selected : null) },
-      { id: "breathe", label: "Breathe design", fn: (vx, vy, c) => { const b = c.designAt(vx, vy); if (!b) return null; const t = (Math.sin(c.frame * 0.25) + 1) / 2; return dim(b, 0.15 + 0.85 * t); } },
-      { id: "wave", label: "Wave", fn: (vx, vy, c) => { const b = c.designAt(vx, vy) || c.selected; const t = (Math.sin(c.frame * 0.3 - vx * 0.5) + 1) / 2; return dim(b, 0.1 + 0.9 * t); } },
-      // Scroll family — shift the painted design and wrap, so the image slides
-      // across the grid. Horizontal = each row cycles within itself; vertical =
-      // each column cycles within itself.
-      { id: "scrollR", label: "Scroll →", fn: (vx, vy, c) => c.designAt(((vx - c.frame) % c.w + c.w) % c.w, vy) },
-      { id: "scrollL", label: "Scroll ←", fn: (vx, vy, c) => c.designAt((vx + c.frame) % c.w, vy) },
-      { id: "scrollD", label: "Scroll ↓", fn: (vx, vy, c) => c.designAt(vx, ((vy - c.frame) % c.h + c.h) % c.h) },
-      { id: "scrollU", label: "Scroll ↑", fn: (vx, vy, c) => c.designAt(vx, (vy + c.frame) % c.h) },
+      { id: "rainbow", label: "Rainbow flow", fn: (vx, _vy, c) => hsl(fr(vx / c.w - c.t * 0.08 * c.k), 1, 0.5) },
+      { id: "ripple", label: "Rainbow ripple", fn: (vx, vy, c) => hsl(fr(Math.hypot(vx - (c.w - 1) / 2, (vy - (c.h - 1) / 2) * 1.6) / c.w - c.t * 0.1 * c.k), 1, 0.5) },
+      { id: "cycle", label: "Color cycle", fn: (_vx, _vy, c) => hsl(fr(c.t * 0.04 * c.k), 1, 0.5) },
+      { id: "aurora", label: "Aurora", fn: (vx, vy, c) => {
+        const v = 0.5 + 0.5 * Math.sin(vx * 0.33 + c.t * 0.5 * c.k + 1.6 * Math.sin(vy * 0.35 + c.t * 0.27 * c.k));
+        const stops = ["#00ff6a", "#00e5c8", "#0080ff", "#7a2cff"], x = v * (stops.length - 1), i = Math.min(stops.length - 2, Math.floor(x));
+        const glow = 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(vy * 0.5 - c.t * 0.6 * c.k + vx * 0.15));
+        return dim(lerp(stops[i], stops[i + 1], x - i), glow);
+      } },
+      { id: "chase", label: "Chase", fn: (vx, _vy, c) => {
+        const head = fr(c.t * 0.12 * c.k) * c.w, d = ((head - vx) % c.w + c.w) % c.w; // cells behind the head
+        const a = d < 1 ? 1 - d * 0.3 : Math.max(0, 0.7 * (1 - (d - 1) / 4));
+        const front = bump(((vx - head) % c.w + c.w) % c.w, 1);
+        const v = Math.max(a, front);
+        return v > 0.04 ? dim(c.selected, v) : null;
+      } },
+      { id: "sparkle", label: "Sparkle", fn: (vx, vy, c) => {
+        const seed = Math.sin(vx * 12.9898 + vy * 78.233) * 43758.5453, ph = fr(seed), period = 3 / c.k;
+        const cyc = Math.floor(c.t / period + ph), local = fr(c.t / period + ph);
+        if (fr(Math.sin(cyc * 3.17 + seed) * 9871.3) > 0.22 || local > 0.35) return null;
+        const v = Math.sin(Math.PI * local / 0.35);
+        return v > 0.04 ? dim(c.selected, v) : null;
+      } },
+      { id: "breathe", label: "Breathe design", fn: (vx, vy, c) => { const b = c.designAt(vx, vy); if (!b) return null; const t = 0.5 + 0.5 * Math.sin(c.t * 1.4 * c.k); return dim(b, 0.12 + 0.88 * t); } },
+      { id: "wave", label: "Wave", fn: (vx, vy, c) => { const b = c.designAt(vx, vy) || c.selected; const t = 0.5 + 0.5 * Math.sin(2 * Math.PI * (vx / c.w * 1.5 - c.t * 0.25 * c.k)); return dim(b, 0.08 + 0.92 * t); } },
+      // Scroll family: the painted design slides and wraps, sampled between cells
+      // so it glides. Horizontal = each row cycles; vertical = each column cycles.
+      { id: "scrollR", label: "Scroll →", fn: (vx, vy, c) => c.designAtF(vx - c.t * 1.5 * c.k, vy) },
+      { id: "scrollL", label: "Scroll ←", fn: (vx, vy, c) => c.designAtF(vx + c.t * 1.5 * c.k, vy) },
+      { id: "scrollD", label: "Scroll ↓", fn: (vx, vy, c) => c.designAtF(vx, vy - c.t * 1.5 * c.k, true) },
+      { id: "scrollU", label: "Scroll ↑", fn: (vx, vy, c) => c.designAtF(vx, vy + c.t * 1.5 * c.k, true) },
     ];
     // Diagnostic test patterns (Debugging panel). Each paints a design of known
     // complexity; the runner then scrolls it diagonally so frame-skipping on the
@@ -684,7 +809,7 @@ class Component extends DCLogic {
       if (raw) {
         const p = JSON.parse(raw);
         const patch = {};
-        ["sections", "seededDevs", "selected", "gradColor", "recent", "paletteOn", "palette", "brightness", "effectId", "speed", "fps", "scenes"].forEach((k) => {
+        ["sections", "seededDevs", "selected", "gradColor", "recent", "paletteOn", "palette", "brightness", "effectId", "speed", "fps", "scenes", "libRecolor", "customSpeed", "customReverse"].forEach((k) => {
           if (p[k] != null) patch[k] = p[k];
         });
         // Layouts saved before multi-light have no `dev`: they belong to Light 1.
@@ -692,7 +817,8 @@ class Component extends DCLogic {
         // As many light slots as were saved, and never fewer than the sections reference.
         const maxDev = (patch.sections || this.state.sections).reduce((m, sec) => Math.max(m, sec.dev || 0), 0);
         const n = Math.max(1, p.lightCount || 1, maxDev + 1);
-        patch.devs = Array.from({ length: n }, () => ({ connected: false, name: "" }));
+        const names = Array.isArray(p.lightNames) ? p.lightNames : [];
+        patch.devs = Array.from({ length: n }, (_, i) => ({ connected: false, name: "", label: typeof names[i] === "string" ? names[i] : "" }));
         this.devices = new Array(n).fill(null);
         // Per-section geometry. Older saves had one global run length and
         // orientation (or, briefly, one per light): every section that lacks
@@ -704,7 +830,7 @@ class Component extends DCLogic {
           const src = lightsOld[sec.dev || 0] || legacy;
           const out = Object.assign({}, sec);
           for (const k of ["rows", "transpose", "flipH", "flipV"]) if (out[k] == null) out[k] = src[k];
-          return out;
+          return window.CG.canonicalStrand(out);
         });
         patch.sections = secs.some((sec) => sec.x == null || sec.y == null) ? this._placeInRow(secs, lightsOld) : secs;
         // Migrate an older auto-learned scene-interval cap (ms) to a manual fps.
@@ -777,8 +903,8 @@ class Component extends DCLogic {
     try {
       const s = this.state;
       localStorage.setItem("cloudgrid", JSON.stringify({
-        sections: s.sections, seededDevs: s.seededDevs, lightCount: s.devs.length,
-        selected: s.selected, gradColor: s.gradColor, recent: s.recent, paletteOn: s.paletteOn, palette: s.palette, brightness: s.brightness, effectId: s.effectId, speed: s.speed, fps: s.fps, scenes: s.scenes,
+        sections: s.sections, seededDevs: s.seededDevs, lightCount: s.devs.length, lightNames: s.devs.map((d) => d.label || ""),
+        selected: s.selected, gradColor: s.gradColor, recent: s.recent, paletteOn: s.paletteOn, palette: s.palette, brightness: s.brightness, effectId: s.effectId, speed: s.speed, fps: s.fps, scenes: s.scenes, libRecolor: s.libRecolor, customSpeed: s.customSpeed, customReverse: s.customReverse,
       }));
     } catch (e) {}
   }
@@ -958,9 +1084,13 @@ class Component extends DCLogic {
   // background fill included — and can't drift from what the lights get. One
   // buildEntries call feeds both the preview and the send. Returns
   // { entries, bg, preview }; preview is a per-logical hex array for previewColors.
+  // Animation frames round colours to cut Bluetooth packets. Over Wi-Fi a frame
+  // is one message whatever its size, so keep full colour there: the rounding is
+  // what made slow fades step.
+  _animQuant() { const c = this.connectedDevices(); return c.length && c.every((d) => d.lan) ? 0 : 24; }
   _emulateFrame(logicalColors) {
     const total = this.totalSegments(this.state.sections);
-    const built = this.buildEntries(logicalColors, null, 24);
+    const built = this.buildEntries(logicalColors, null, this._animQuant());
     const preview = this._decodeScenesPreview(built.scenes, total);
     return { scenes: built.scenes, entries: built.entries, bg: built.bg, preview };
   }
@@ -1017,14 +1147,22 @@ class Component extends DCLogic {
   }
   async push() {
     this.stopScenePreview();
+    if (this.state.libActive) this.setState({ libActive: null });
     if (this.walking != null) { this.walking = null; this.setState({ walkOn: false }); }
     if (this.animRunning) { this.animRunning = false; this.playbackFrames = null; this.setState({ animationId: null, previewColors: null }); }
+    if (this.state.testPattern) this.setState({ previewColors: this.testPatternColors() });
     if (!this.anyConnected()) return;
     if (this.pushing) { this.pendingPush = true; return; }
     this.pushing = true; this.setState({ busy: true });
     try {
       do {
         this.pendingPush = false;
+        if (this.state.testPattern) {
+          const pattern = this.testPatternColors();
+          await this.queueScene(() => this.sendScenes(this.buildEntries(pattern, null).scenes, { dir: 0x13, speed: 0 }));
+          this.setState({ status: this.state.testPattern === "box" ? "Test pattern: red top, green bottom, yellow left, blue right" : "Test pattern: white first dot, then green to red along the wire" });
+          continue;
+        }
         const built = this.buildEntries(this.state.colors, this.state.bright);
         const eff = this.effectEntry();
         const onWire = built.scenes.reduce((a, sc) => a + sc.entries.length, 0);
@@ -1042,11 +1180,12 @@ class Component extends DCLogic {
     const tag = "Light " + (slot + 1);
     dev.onDisconnect = (intentional) => this._setDev(slot, { connected: false }, intentional ? tag + " disconnected" : tag + " reconnecting…");
     dev.onReconnect = () => {
-      this._setDev(slot, { connected: true, name: dev.name }, tag + " back: " + dev.name);
+      this._setDev(slot, { connected: true, name: dev.name, via: dev.transport }, tag + " back: " + dev.name);
       // Don't clobber a running live animation with a stale static push; the
       // frame loop skips sending while disconnected and resumes on its own once
       // the link is back. Only re-push the static design if nothing's animating.
-      if (!this.animRunning) this.push();
+      if (this.state.libActive) this.replayLibrary([dev]);
+      else if (!this.animRunning) this.push();
     };
   }
   // Per-slot link state plus the derived any-connected flag the UI keys off.
@@ -1056,41 +1195,97 @@ class Component extends DCLogic {
     if (status) st.status = status;
     this.setState(st);
   }
+  // Which Wi-Fi light (device id) each slot owns, connected or remembered. Two
+  // slots must never share one: every write for both would land on one light.
+  _lanOwners() {
+    const GD = window.CG.GoveeDevice;
+    return this.state.devs.map((_, i) => { const d = this.devices[i]; return (d && d.lan && d.lan.device) || GD.knownLan(i) || null; });
+  }
+  // A light remembered by more than one slot stays with the first; the others
+  // forget it and get a free light on their next Connect.
+  _dedupeLanSlots() {
+    const GD = window.CG.GoveeDevice, seen = new Set();
+    this.state.devs.forEach((_, i) => {
+      const id = GD.knownLan(i);
+      if (!id) return;
+      if (seen.has(id)) { try { localStorage.removeItem(GD.lanKey(i)); } catch (e) {} }
+      else seen.add(id);
+    });
+  }
   async tryAutoConnect() {
     const GD = window.CG.GoveeDevice;
-    // This browser can't reconnect without the chooser (e.g. Brave). Don't fail
-    // silently if we had a device — hint that a manual Connect is needed.
+    this._dedupeLanSlots();
+    this._connecting = true;
+    // Wi-Fi first: no chooser and no user gesture, so it works in every browser.
+    const lan = this.devices.some((_, slot) => GD.knownLan(slot)) ? await GD.scanLan().catch(() => []) : [];
+    await Promise.all(this.devices.map(async (_, slot) => {
+      const light = lan.find((l) => l.device === GD.knownLan(slot));
+      if (!light) return;
+      const dev = new GD(slot);
+      this.wireDevice(dev, slot);
+      try {
+        await dev.connectLan(light);
+        this.devices[slot] = dev;
+        this._setDev(slot, { connected: true, name: dev.name, via: "wifi" }, "Connected over Wi-Fi: " + dev.name);
+        this.setState({ powered: true });
+      } catch (e) { /* not answering; Bluetooth below or manual Connect */ }
+    }));
+    this._connecting = false;
+    const left = this.devices.map((d, slot) => (d && d.connected ? -1 : slot)).filter((slot) => slot >= 0 && GD.hasKnownDevice(slot));
+    // This browser can't reconnect Bluetooth without the chooser (e.g. Brave).
+    // Don't fail silently if we had a device — hint that a manual Connect is needed.
     if (!GD.autoReconnectSupported()) {
-      if (this.devices.some((_, slot) => GD.hasKnownDevice(slot))) this.setState({ status: "Click Connect to reconnect (this browser can't auto-reconnect)" });
+      if (left.length) this.setState({ status: "Click Connect to reconnect (this browser can't auto-reconnect Bluetooth)" });
       return;
     }
-    // Both slots reconnect independently; a missing second light must not stop
-    // the first from coming back.
-    await Promise.all(this.devices.map(async (_, slot) => {
-      if (!GD.hasKnownDevice(slot)) return;
+    // Each slot reconnects independently; a missing light must not stop the
+    // others from coming back.
+    await Promise.all(left.map(async (slot) => {
       const dev = new GD(slot);
       this.wireDevice(dev, slot);
       try {
         if (await dev.connectKnown()) {
           this.devices[slot] = dev;
-          this._setDev(slot, { connected: true, name: dev.name }, "Connected: " + dev.name);
+          this._setDev(slot, { connected: true, name: dev.name, via: "bluetooth" }, "Connected: " + dev.name);
           this.setState({ powered: true });
         }
       } catch (e) { /* not in range or not granted; stay disconnected */ }
     }));
   }
-  async connect(slot) {
+  // Wi-Fi when the local server can reach a free light (the one this slot used
+  // last, else the first not bound elsewhere); otherwise the Bluetooth chooser.
+  // `lan` lets connectAll scan once for every slot.
+  async connect(slot, lan) {
     if (!window.CG) return;
     slot = slot || 0;
-    const dev = new window.CG.GoveeDevice(slot);
+    const GD = window.CG.GoveeDevice;
+    const dev = new GD(slot);
     this.wireDevice(dev, slot);
     this.setState({ status: "Connecting Light " + (slot + 1) + "…" });
+    // Don't race the reconnect that runs on page load: until it settles, the
+    // other slots' lights aren't marked as taken yet.
+    if (this._connecting) { this.setState({ status: "Still reconnecting the remembered lights — try again in a moment" }); return; }
+    const takenHw = this.devices.filter((d, i) => d && i !== slot && d.connected).map((d) => d.hwId);
     try {
-      // Refuse the controller already bound to the other slot.
-      const taken = this.devices.filter((d, i) => d && i !== slot && d.device).map((d) => d.device.id);
-      await dev.connect(taken);
+      lan = lan || await GD.scanLan();
+      // Free = not connected to another slot and not remembered by one. This
+      // slot's own light first; then any light no slot owns.
+      const owners = this._lanOwners();
+      const ownedElsewhere = (l) => owners.some((id, i) => i !== slot && id === l.device);
+      const free = lan.filter((l) => takenHw.indexOf(l.ble) < 0 && !ownedElsewhere(l));
+      const light = free.find((l) => l.device === GD.knownLan(slot)) || free[0];
+      if (!light && lan.length) throw new Error("every light on Wi-Fi already belongs to another slot (use Disconnect there, or ↑ to reorder)");
+      if (light) {
+        await dev.connectLan(light);
+        if (this.devices.some((d, i) => d && i !== slot && d.connected && d.hwId === dev.hwId)) { dev.disconnect(); try { localStorage.removeItem(GD.lanKey(slot)); } catch (e) {} throw new Error(dev.hwId + " is already connected as another slot"); }
+      } else {
+        // Refuse the controller already bound to another slot.
+        const taken = this.devices.filter((d, i) => d && i !== slot && d.device).map((d) => d.device.id);
+        await dev.connect(taken);
+        if (dev.hwId && takenHw.indexOf(dev.hwId) >= 0) { dev.disconnect(); throw new Error("That light is already connected as another slot. Pick another one."); }
+      }
       this.devices[slot] = dev;
-      this._setDev(slot, { connected: true, name: dev.name }, "Connected: " + dev.name);
+      this._setDev(slot, { connected: true, name: dev.name, via: dev.transport }, "Connected" + (dev.transport === "wifi" ? " over Wi-Fi: " : ": ") + dev.name);
       this.setState({ powered: true });
       this.ensureSectionsFor(slot);
       await dev.powerOn();
@@ -1098,11 +1293,45 @@ class Component extends DCLogic {
       this.setState({ status: "Connect failed: " + e.message });
     }
   }
+  // The header Connect button: every free slot at once over Wi-Fi when the
+  // lights are on the LAN, else the next free slot through the Bluetooth chooser.
+  async connectAll() {
+    const lan = await window.CG.GoveeDevice.scanLan();
+    const free = this.state.devs.map((d, i) => (d.connected ? -1 : i)).filter((i) => i >= 0);
+    if (!lan.length) { if (free.length) this.connect(free[0], []); return; }
+    for (const slot of free) await this.connect(slot, lan);
+  }
+  // Swap a light with the one above it: the physical controllers trade slots,
+  // so each one now drives the other's sections. This is how the ceiling's
+  // lights get matched to the strands on screen without recalibrating.
+  moveLightUp(slot) {
+    if (slot <= 0 || slot >= this.devices.length) return;
+    const GD = window.CG.GoveeDevice;
+    const swap = (arr) => { const a = arr.slice(); [a[slot - 1], a[slot]] = [a[slot], a[slot - 1]]; return a; };
+    this.devices = swap(this.devices);
+    this.devices.forEach((d, i) => { if (d) { d.slot = i; this.wireDevice(d, i); } });
+    // Remembered links follow their light to its new slot.
+    try {
+      const keys = [GD.lanKey, GD.storageKey];
+      for (const key of keys) {
+        const a = localStorage.getItem(key(slot - 1)), b = localStorage.getItem(key(slot));
+        if (b != null) localStorage.setItem(key(slot - 1), b); else localStorage.removeItem(key(slot - 1));
+        if (a != null) localStorage.setItem(key(slot), a); else localStorage.removeItem(key(slot));
+      }
+    } catch (e) {}
+    this.setState({ devs: swap(this.state.devs), status: "Moved light up to Light " + slot }, () => { this._persist(); this.push(); });
+  }
+  renameLight(slot) {
+    const d = this.state.devs[slot];
+    const name = window.prompt("Name for Light " + (slot + 1), d.label || "");
+    if (name == null) return;
+    this.setState({ devs: this.state.devs.map((x, i) => (i === slot ? Object.assign({}, x, { label: name.trim().slice(0, 24) }) : x)) }, this._persist);
+  }
   // Another controller. Slots are just indices: sections point at them by
   // `dev`, the Lights card shows one row each, and there is no upper bound.
   addLight() {
     this.devices.push(null);
-    this.setState({ devs: this.state.devs.concat([{ connected: false, name: "" }]), status: "Light " + this.devices.length + " added; click its Connect" }, this._persist);
+    this.setState({ devs: this.state.devs.concat([{ connected: false, name: "", label: "" }]), status: "Light " + this.devices.length + " added; click its Connect" }, this._persist);
   }
   // Drop a light: disconnect it, delete the sections it owns (the canvas
   // shrinks), and renumber the lights above it so `dev` stays an index.
@@ -1113,7 +1342,8 @@ class Component extends DCLogic {
     this.devices.splice(slot, 1);
     const devs = this.state.devs.filter((_, i) => i !== slot);
     this.setState({ devs, calibSec: 0, connected: devs.some((d) => d.connected), seededDevs: this.state.seededDevs.filter((x) => x !== slot).map((x) => (x > slot ? x - 1 : x)), status: "Light " + (slot + 1) + " removed" });
-    this.setSections(this.state.sections.filter((sec) => (sec.dev || 0) !== slot).map((sec) => ((sec.dev || 0) > slot ? Object.assign({}, sec, { dev: sec.dev - 1 }) : sec)));
+    const keep = this.state.sections.map((_, k) => k).filter((k) => (this.state.sections[k].dev || 0) !== slot);
+    this.setSections(keep.map((k) => { const sec = this.state.sections[k]; return (sec.dev || 0) > slot ? Object.assign({}, sec, { dev: sec.dev - 1 }) : sec; }), keep);
   }
   // A light that owns no sections has nothing to show. First time a slot
   // connects, give it a full H703B (2 strands × 44) so the canvas grows and it
@@ -1186,14 +1416,31 @@ class Component extends DCLogic {
   selectPen() { this.selectTool("brush"); }
   selectEraser() { this.selectTool("eraser"); }
   setBrushSize(n) { this.setState({ brushSize: Math.max(1, Math.min(8, Math.round(n) || 1)) }); }
-  setSections(sections) {
-    sections = window.CG.sectionsGroupedByDev(sections);
-    const total = this.totalSegments(sections);
-    const colors = Array.from({ length: total }, (_, i) => this.state.colors[i] != null ? this.state.colors[i] : null);
-    const bright = Array.from({ length: total }, (_, i) => this.state.bright[i] != null ? this.state.bright[i] : 100);
-    // Section count/length changes the logical→physical mapping and the array
-    // size, so re-push so the device matches the editor (like reverse/snake).
-    this.setState({ sections, colors, bright }, () => { this._persist(); this.push(); });
+  // Replace the strand list. `src[k]` is the old index of new strand k (-1 for a
+  // new one; by default matched by identity). Strands are regrouped by light
+  // (the wire order the controllers use), and each strand's painted cells and
+  // the Calibrate selection travel with it, so reordering or re-assigning a
+  // strand never moves the design onto a different strand.
+  setSections(sections, src) {
+    const old = this.state.sections;
+    src = src || sections.map((sec) => old.indexOf(sec));
+    const oldOff = [];
+    old.reduce((o, sec, i) => { oldOff[i] = o; return o + sec.length; }, 0);
+    const order = sections.map((sec, i) => i).sort((a, b) => ((sections[a].dev || 0) - (sections[b].dev || 0)) || (a - b));
+    const next = order.map((i) => sections[i]), nextSrc = order.map((i) => src[i]);
+    const total = this.totalSegments(next);
+    const colors = new Array(total).fill(null), bright = new Array(total).fill(100);
+    let off = 0;
+    next.forEach((sec, k) => {
+      const j = nextSrc[k];
+      if (j >= 0 && old[j]) for (let p = 0; p < Math.min(sec.length, old[j].length); p++) {
+        colors[off + p] = this.state.colors[oldOff[j] + p] != null ? this.state.colors[oldOff[j] + p] : null;
+        bright[off + p] = this.state.bright[oldOff[j] + p] != null ? this.state.bright[oldOff[j] + p] : 100;
+      }
+      off += sec.length;
+    });
+    const picked = nextSrc.indexOf(this.state.calibSec);
+    this.setState({ sections: next, colors, bright, calibSec: picked >= 0 ? picked : Math.min(this.state.calibSec, next.length - 1) }, () => { this._persist(); this.push(); });
   }
   // Calibration edits apply to the strand (section) picked in the Calibrate
   // card. Geometry is stored on the section itself.
@@ -1202,6 +1449,43 @@ class Component extends DCLogic {
     this.setState({ sections }, quiet ? this._persistSoon : () => { this._persist(); this.push(); });
   }
   calibSec() { return this.state.sections[this.state.calibSec] || this.state.sections[0]; }
+  // Wiring as LED tools describe it: first dot's corner, runs up/down or across,
+  // zigzag or not. One control per fact; the stored fields follow from them.
+  setStrandWiring(patch) {
+    const CG = window.CG, sec = this.calibSec();
+    const w = Object.assign(CG.strandWiring(sec), patch);
+    this.setSecGeom(this.state.calibSec, CG.wiringFields(w.corner, w.across, w.snake));
+  }
+  setStrandDots(n) {
+    const i = this.state.calibSec, len = Math.max(1, Math.min(45, Math.round(n) || 1));
+    if (!this.state.sections[i] || this.state.sections[i].length === len) return;
+    this.setSections(this.state.sections.map((sec, k) => (k === i ? Object.assign({}, sec, { length: len }) : sec)), this.state.sections.map((_, k) => k));
+  }
+  // Move the picked strand to another light (as that light's last output).
+  setStrandLight(dev) {
+    const i = this.state.calibSec, sec = this.state.sections[i];
+    if (!sec || (sec.dev || 0) === dev) return;
+    if (this.state.sections.filter((x) => (x.dev || 0) === dev).length >= 2) { this.setState({ status: "Light " + (dev + 1) + " already has its 2 strands; move one of them first" }); return; }
+    const rest = this.state.sections.map((_, k) => k).filter((k) => k !== i);
+    this.setSections(rest.map((k) => this.state.sections[k]).concat([Object.assign({}, sec, { dev })]), rest.concat([i]));
+  }
+  // A light's first strand is wire dots 0-43, its second 44-87: swap them.
+  swapStrandOrder() {
+    const i = this.state.calibSec, dev = (this.state.sections[i] || {}).dev || 0;
+    const mine = this.state.sections.map((s, k) => k).filter((k) => (this.state.sections[k].dev || 0) === dev);
+    if (mine.length < 2) return;
+    const idx = this.state.sections.map((_, k) => k);
+    idx[mine[0]] = mine[1]; idx[mine[1]] = mine[0];
+    this.setSections(idx.map((k) => this.state.sections[k]), idx);
+  }
+  // Mirror the picked strand on the canvas, wiring and all: Flip ↔ swaps its
+  // left and right, Flip ↕ its top and bottom. Use when a strand shows on the
+  // ceiling as the mirror image of the screen (its first dot in the opposite corner).
+  flipStrand(axis) {
+    const g = this.calibGeom();
+    this.setSecGeom(this.state.calibSec, axis === "h" ? { flipH: !g.flipH } : { flipV: !g.flipV });
+  }
+  rotateStrand() { this.setSecGeom(this.state.calibSec, (({ transpose, flipH, flipV }) => ({ transpose, flipH, flipV }))(window.CG.rotateStrand(this.calibSec()))); }
   calibGeom() { return window.CG.sectionGeom(this.calibSec() || {}); }
   setRows(n) { this.setSecGeom(this.state.calibSec, { rows: Math.max(1, Math.min(45, n || 1)) }); }
   setSecPos(i, x, y) { this.setSecGeom(i, { x: Math.max(0, Math.round(x) || 0), y: Math.max(0, Math.round(y) || 0) }); }
@@ -1227,6 +1511,25 @@ class Component extends DCLogic {
   layoutUp() { if (!this.grab) return; this.grab = null; this._persist(); this.push(); }
   // Flash one light solid white on its own link so you can see which physical
   // light it is, then put the design back.
+  // Flash one strand white on its light (the rest of that light dark), so you
+  // can see which physical strand it is.
+  async flashStrand(i) {
+    const sec = this.state.sections[i];
+    if (!sec) return;
+    const dev = sec.dev || 0, d = this.devices[dev];
+    if (!d || !d.connected) { this.setState({ status: "Connect Light " + (dev + 1) + " first" }); return; }
+    this.stopMotion();
+    const layout = window.CG.deviceLayout(this.state.sections);
+    let off = 0; for (let k = 0; k < i; k++) off += this.state.sections[k].length;
+    const entries = [], preview = new Array(this.totalSegments(this.state.sections)).fill(null);
+    for (let p = 0; p < sec.length; p++) { preview[off + p] = "#ffffff"; }
+    for (let g = off; g < off + sec.length; g++) entries.push({ seg: layout.owner[g].idx, r: 255, g: 255, b: 255 });
+    const n = this.state.sections.slice(0, i + 1).filter((x) => (x.dev || 0) === dev).length;
+    this.setState({ calibSec: i, previewColors: preview, status: "Flashing strand " + n + " of Light " + (dev + 1) + " (" + d.hwId + ")…" });
+    try { await this.queueScene(() => d.setScene(entries, { dir: 0x13, speed: 0, bg: [1, 1, 1] })); } catch (e) {}
+    await new Promise((r) => setTimeout(r, 3000));
+    this.push();
+  }
   async identify(dev) {
     const d = this.devices[dev];
     if (!d || !d.connected) { this.setState({ status: "Connect Light " + (dev + 1) + " first" }); return; }
@@ -1254,6 +1557,44 @@ class Component extends DCLogic {
     this.sceneGen++;
     this.setState({ walkOn: false, previewColors: null });
   }
+  // Orientation box: every strand's block outlined on the canvas (red top row,
+  // green bottom, yellow left column, blue right column) and sent through the
+  // calibration, so a block hung the wrong way shows it on the ceiling. While
+  // it's on, push() sends it instead of the design, so every calibration fix
+  // (flip, transpose, reverse, snake, place) re-sends it at once.
+  orientationColors() {
+    const CG = window.CG, sections = this.state.sections, total = this.totalSegments(sections);
+    const blocks = CG.layoutBlocks(sections), out = new Array(total).fill(null);
+    for (let p = 0; p < total; p++) {
+      const c = CG.logicalToCanvas(p, blocks), b = blocks.find((x) => p >= x.offset && p < x.offset + x.total);
+      if (!c || !b) continue;
+      const x = c.vx - b.x, y = c.vy - b.y;
+      out[p] = y === 0 ? "#ff0000" : y === b.h - 1 ? "#00ff00" : x === 0 ? "#ffd400" : x === b.w - 1 ? "#0040ff" : null;
+    }
+    return out;
+  }
+  // Wire path: each strand's first dot white, then green → red along the wire to
+  // its last dot, so the ceiling shows where every strand starts and which way
+  // it runs. Drawn in canvas order, so it is what the lights should look like.
+  wireColors() {
+    const CG = window.CG, sections = this.state.sections, total = this.totalSegments(sections);
+    const out = new Array(total).fill(null);
+    let off = 0;
+    for (const sec of sections) {
+      const rows = CG.sectionGeom(sec).rows, n = sec.length;
+      for (let p = 0; p < n; p++) {
+        const w = CG.localPhysical(p, sec, rows);
+        out[off + p] = w === 0 ? "#ffffff" : CG.hslHex((1 - w / Math.max(1, n - 1)) / 3, 1, 0.5);
+      }
+      off += n;
+    }
+    return out;
+  }
+  testPatternColors() { return this.state.testPattern === "wire" ? this.wireColors() : this.orientationColors(); }
+  setTestPattern(kind) {
+    if (kind) this.stopMotion();
+    this.setState({ testPattern: kind || null, previewColors: null }, () => this.push());
+  }
   async startWalk(dev) {
     this.stopMotion();
     const sections = this.state.sections, total = this.totalSegments(sections);
@@ -1277,7 +1618,7 @@ class Component extends DCLogic {
       await new Promise((r) => setTimeout(r, gap));
     }
   }
-  setBrightness(n) { this.setState({ brightness: Math.max(0, Math.min(100, Math.round(n))) }, () => { this._persist(); if (!this.animRunning) this.push(); }); }
+  setBrightness(n) { this.setState({ brightness: Math.max(0, Math.min(100, Math.round(n))) }, () => { this._persist(); if (this.state.libActive) this.replayLibrary(); else if (!this.animRunning) this.push(); }); }
   setBrushBright(n) { this.setState({ brushBright: Math.max(0, Math.min(100, Math.round(n))) }); }
   setCellBright(logical, v) { const bright = this.state.bright.slice(); bright[logical] = Math.max(0, Math.min(100, v)); this.setState({ bright }); }
   snapshot() {
@@ -1317,9 +1658,6 @@ class Component extends DCLogic {
   setSpeed(n) { this.setState({ speed: Math.max(1, Math.min(100, Math.round(n))) }, () => { this._persist(); if (!this.animRunning) this.push(); }); }
   // Orientation toggles re-map the editor view; push too so the device stays in
   // sync with what's on screen (matches reverse/snake/run-length behavior).
-  toggleTranspose() { const g = this.calibGeom(); this.setSecGeom(this.state.calibSec, { transpose: !g.transpose }); }
-  toggleFlipH() { const g = this.calibGeom(); this.setSecGeom(this.state.calibSec, { flipH: !g.flipH }); }
-  toggleFlipV() { const g = this.calibGeom(); this.setSecGeom(this.state.calibSec, { flipV: !g.flipV }); }
 
   // H703B hardware limits: 45 LEDs per strand, 2 strands per controller = 90
   // segments max. One CloudGrid instance drives one controller; 3 controllers =
@@ -1327,9 +1665,9 @@ class Component extends DCLogic {
   // need their own caps when their BLE protocol is added.
   // Each H703B addresses 2 strands (2 sections), so the cap is 2 per light. A
   // new section goes to the lowest-numbered light that still has room.
-  addSection() {
+  addSection(want) {
     const per = (dev) => this.state.sections.filter((s) => (s.dev || 0) === dev).length;
-    const dev = this.state.devs.findIndex((_, i) => per(i) < 2);
+    const dev = want != null && per(want) < 2 ? want : this.state.devs.findIndex((_, i) => per(i) < 2);
     if (dev < 0) { this.setState({ status: "Every light has its 2 sections; add a light first" }); return; }
     this.setSections(this.state.sections.concat([Object.assign({ length: 44, reversed: false, serpentine: false, dev }, this._geomLike(dev))]));
   }
@@ -1343,11 +1681,7 @@ class Component extends DCLogic {
   }
   // Hand a section to the next light (wraps). The grid stays put; only which
   // controller the section's segments are written to changes.
-  toggleSectionDev(i) { const n = this.state.devs.length; this.setSections(this.state.sections.map((s, idx) => (idx === i ? Object.assign({}, s, { dev: ((s.dev || 0) + 1) % n }) : s))); }
   removeSection(i) { if (this.state.sections.length <= 1) return; this.setSections(this.state.sections.filter((_, idx) => idx !== i)); }
-  setSectionLength(i, len) { const c = Math.max(1, Math.min(45, len || 1)); this.setSections(this.state.sections.map((s, idx) => idx === i ? Object.assign({}, s, { length: c }) : s)); }
-  toggleReverse(i) { this.setState({ sections: this.state.sections.map((s, idx) => idx === i ? Object.assign({}, s, { reversed: !s.reversed }) : s) }, () => { this._persist(); this.push(); }); }
-  toggleSerpentine(i) { this.setState({ sections: this.state.sections.map((s, idx) => idx === i ? Object.assign({}, s, { serpentine: !s.serpentine }) : s) }, () => { this._persist(); this.push(); }); }
 
   // Paint a brushSize×brushSize block centered on visual cell (vx,vy).
   paintCells(vx, vy) {
@@ -1482,7 +1816,16 @@ class Component extends DCLogic {
     const { selected, colors } = this.state;
     const d = this.dims(), total = d.total;
     const designAt = (vx, vy) => colors[this.visualToLogical(vx, vy, d.blocks)] || null;
-    const ctx = { w: d.w, h: d.h, frame, selected, designAt };
+    // The design sampled between cells (wrapping), blended so a slide glides.
+    const designAtF = (x, y, vertical) => {
+      const n = vertical ? d.h : d.w, pos = ((vertical ? y : x) % n + n) % n, i = Math.floor(pos), f = pos - i;
+      const at = (k) => (vertical ? designAt(Math.round(x), k % n) : designAt(k % n, Math.round(y))) || "#000000";
+      const out = this.lerpHex(at(i), at(i + 1), f);
+      return out === "#000000" ? null : out;
+    };
+    const t = this._animT0 != null ? (performance.now() - this._animT0) / 1000 : frame / this.fpsValue();
+    const k = Math.max(0.05, (this.state.speed || 50) / 50);
+    const ctx = { w: d.w, h: d.h, frame, t, k, selected, designAt, designAtF };
     const out = new Array(total).fill(null);
     for (let vy = 0; vy < d.h; vy++) for (let vx = 0; vx < d.w; vx++) {
       const logical = this.visualToLogical(vx, vy, d.blocks);
@@ -1587,6 +1930,7 @@ class Component extends DCLogic {
     // device if connected. The device runs the actual particle program; the
     // canvas preview is our approximation of it.
     if (this.animRunning) { this.animRunning = false; this.playbackFrames = null; this.setState({ animationId: null }); }
+    if (this.state.libActive) this.setState({ libActive: null });
     const previewed = this.startScenePreview(scene);
     if (!previewed) this.setState({ previewColors: null });
     const connected = this.anyConnected();
@@ -1596,7 +1940,194 @@ class Component extends DCLogic {
     try { await this.queueScene(() => this.eachDevice((d) => d.replayScene(scene.pkts))); }
     catch (e) { this.setState({ status: "Scene failed: " + e.message }); }
   }
+  // ---- Govee library scenes (window.CG_LIBRARY) ----------------------------
+  // The whole scene goes to each light once and the controller animates it, so
+  // it is smooth and keeps running after the page closes. "Use my colours" swaps
+  // in the design's colours; Output brightness scales every colour, as it does
+  // for designs. Any design push ends the scene (push clears libActive).
+  libraryScene(name) {
+    const c = this.CUSTOM_SCENES.find((x) => "custom:" + x.id === name);
+    if (c) return { name: "custom:" + c.id, label: c.label, code: 9999, custom: c.id };
+    return (window.CG_LIBRARY || []).find((s) => s.name === name) || null;
+  }
+  // The design's most-used colours (up to 6) as [r,g,b]; empty grid, none.
+  myPalette() {
+    const CG = window.CG, count = new Map();
+    for (const c of this.state.colors) if (c && Math.max(...CG.hexToRgb(c)) >= 8) count.set(c, (count.get(c) || 0) + 1);
+    return [...count.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6).map((e) => CG.hexToRgb(e[0]));
+  }
+  // Layers with the current colour, speed and (unless `bright` is false)
+  // brightness choices applied, or null for a firmware scene (code only) or a
+  // blob that doesn't parse.
+  libraryLayers(sc, bright) {
+    const CG = window.CG;
+    let layers;
+    if (sc.custom) {
+      const mine = this.myPalette();
+      layers = CG.buildRecipe(sc.custom, mine.length ? mine : [CG.hexToRgb(this.state.selected)], { speed: this.state.customSpeed, reverse: this.state.customReverse });
+    } else {
+      layers = sc.param ? CG.parseSceneParam(CG.b64ToBytes(sc.param)) : null;
+      if (layers && this.state.libRecolor) layers = CG.recolorScene(layers, this.myPalette());
+    }
+    if (!layers) return null;
+    if (sc.speed && this.state.libSpeed != null) layers = CG.setSceneSpeed(layers, sc.speed, this.state.libSpeed);
+    const mb = this.state.brightness / 100;
+    if (bright !== false && mb < 1) layers = layers.map((ly) => Object.assign({}, ly, { color: Object.assign({}, ly.color, { colors: ly.color.colors.map((c) => c.map((v) => Math.round(v * mb))) }) }));
+    return layers;
+  }
+  // Prev/Next: walk the custom scenes, then Govee's, wrapping around. The Govee
+  // card follows to the playing scene's category.
+  stepScene(d) {
+    const all = this.CUSTOM_SCENES.map((c) => this.libraryScene("custom:" + c.id)).concat(window.CG_LIBRARY || []);
+    if (!all.length) return;
+    const i = all.findIndex((s) => s.name === this.state.libActive);
+    const next = all[((i < 0 ? (d > 0 ? -1 : 0) : i) + d + all.length) % all.length];
+    if (next.category) this.setState({ libCat: next.category });
+    this.playLibrary(next);
+  }
+  async playLibrary(sc) {
+    if (this.animRunning) { this.animRunning = false; this.playbackFrames = null; this.setState({ animationId: null }); }
+    if (this.walking != null) { this.walking = null; this.setState({ walkOn: false }); }
+    const fresh = this.state.libActive !== sc.name;
+    this.setState({ libActive: sc.name, libSpeed: fresh ? null : this.state.libSpeed }, () => this.replayLibrary());
+  }
+  // (Re)send the active scene, to `devices` or every connected light, and
+  // restart the grid preview to match.
+  async replayLibrary(devices) {
+    const sc = this.libraryScene(this.state.libActive);
+    if (!sc) return;
+    const CG = window.CG, layers = this.libraryLayers(sc);
+    const bytes = layers ? CG.buildSceneParam(layers) : (sc.param ? CG.b64ToBytes(sc.param) : []);
+    if (!devices) { if (sc.custom) this.startRecipePreview(sc.custom); else this.startLibraryPreview(this.libraryLayers(sc, false)); }
+    const targets = (devices || this.connectedDevices()).filter((d) => d && d.connected);
+    if (window.CG) window.CG.bleLogEvent("library", { code: sc.code, bytes: bytes.length });
+    if (!targets.length) { this.setState({ status: "Preview only — connect to play " + (sc.label || sc.name) }); return; }
+    try {
+      await this.queueScene(() => Promise.all(targets.map((d) => d.playLibraryScene(sc.code, bytes))));
+      const mine = this.state.libRecolor && layers && sc.param ? (this.myPalette().length ? " in your colours" : " (paint colours on the grid to use them)") : "";
+      this.setState({ status: "Playing " + (sc.label || sc.name) + mine });
+    } catch (e) { this.setState({ status: "Scene failed: " + e.message }); }
+  }
+  // Approximate grid preview: the scene's real colours, drifting dots when any
+  // layer moves, a slow gradient flow when none does. Firmware scenes (Sunrise,
+  // Rainbow…) carry no colours to preview, so the grid just clears.
+  // Custom recipes are emulated, not approximated: each strand (section) runs its
+  // own copy from its first wired dot, as on the light, and the result is mapped
+  // back onto the grid through the calibration.
+  startRecipePreview(id) {
+    this.stopScenePreview(); this.stopEffectPreview();
+    const CG = window.CG, sections = this.state.sections, total = this.totalSegments(sections);
+    const inv = new Array(total);
+    for (let p = 0; p < total; p++) inv[this.logicalToPhysical(p, sections, 11)] = p;
+    const t0 = performance.now(), scene = { recipe: id };
+    this._scene = scene;
+    const tick = () => {
+      if (this._scene !== scene) return;
+      const mine = this.myPalette(), colors = mine.length ? mine : [CG.hexToRgb(this.state.selected)];
+      const opts = { speed: this.state.customSpeed, reverse: this.state.customReverse };
+      const t = (performance.now() - t0) / 1000, mb = this.state.brightness / 100;
+      const out = new Array(total).fill(null);
+      let off = 0;
+      for (const sec of sections) {
+        const strand = CG.previewRecipe(id, colors, opts, sec.length, t);
+        for (let i = 0; i < sec.length; i++) {
+          const c = strand && strand[i], lg = inv[off + i];
+          if (lg != null && c && Math.max(c[0], c[1], c[2]) > 3) out[lg] = this._rgbHex(c.map((v) => Math.round(v * mb)));
+        }
+        off += sec.length;
+      }
+      this.setState({ previewColors: out });
+      this.sceneTimer = setTimeout(tick, 80);
+    };
+    tick();
+  }
+  startLibraryPreview(layers) {
+    if (!layers) { this.stopScenePreview(); this.stopEffectPreview(); this.setState({ previewColors: null }); return; }
+    const seen = new Set(), palette = [];
+    let moves = false;
+    for (const ly of layers) {
+      if ((ly.moveIn[0] >> 4) === 1 || (ly.moveAll[0] >> 4) === 1) moves = true;
+      for (const c of ly.color.colors) { const k = c.join(","); if (Math.max(...c) >= 8 && !seen.has(k)) { seen.add(k); palette.push(c); } }
+    }
+    // The preview applies Output brightness itself, so these colours are unscaled.
+    const meta = { type: moves ? 5 : 1, speed: 32, bg: [0, 0, 0], palette };
+    if (palette.length) this.startScenePreview(null, meta); else this.setState({ previewColors: null });
+  }
+  // Re-send the playing custom scene once the speed slider settles.
+  setCustomSpeed(n) {
+    this.setState({ customSpeed: n }, this._persist);
+    clearTimeout(this._customT);
+    if (String(this.state.libActive).startsWith("custom:")) this._customT = setTimeout(() => this.replayLibrary(), 300);
+  }
+  // Calibrate card: strands grouped under their light, the picked strand's
+  // wiring as LED tools describe it (first dot, run direction, zigzag), and the
+  // test patterns that make the ceiling show whether it matches the screen.
+  calibrateBindings(st, cs, tints) {
+    const CG = window.CG, small = { fs: "11.5px", pad: "5px 9px" };
+    const wiring = CG.strandWiring(cs), g = CG.sectionGeom(cs), dev = cs.dev || 0;
+    const CORNER = { tl: "top-left", tr: "top-right", bl: "bottom-left", br: "bottom-right" };
+    const describe = (sec) => { const w = CG.strandWiring(sec); return sec.length + " · " + CORNER[w.corner] + ", " + (w.across ? "across" : "up/down") + (w.snake ? ", zigzag" : ""); };
+    const siblings = st.sections.map((s, k) => k).filter((k) => (st.sections[k].dev || 0) === dev);
+    const pick = (on) => this._btn(on, small);
+    return {
+      smallBtn: this._btn(false, small),
+      calLab: { fontSize: "11.5px", color: "#8b94a3", minWidth: "52px" },
+      patternBtns: [[null, "Off"], ["box", "Box"], ["wire", "Wire path"]].map(([k, label]) => ({ label, style: pick(st.testPattern === k), onClick: () => this.setTestPattern(k) })),
+      patternHint: st.testPattern === "box" ? "Each strand: red top row, green bottom, yellow left, blue right. Fix any strand on the ceiling that doesn't match the screen."
+        : st.testPattern === "wire" ? "Each strand: white first dot, then green to red along the wire (numbers on the canvas). If a strand's white dot is in the opposite corner on the ceiling, pick it and Flip ↔ (left/right) or Flip ↕ (top/bottom)."
+        : "Turn on a test pattern, then make the ceiling match the screen strand by strand.",
+      calLights: st.devs.map((d, k) => {
+        const mine = st.sections.map((s, i) => i).filter((i) => (st.sections[i].dev || 0) === k);
+        const hw = this.devices[k] && this.devices[k].connected ? this.devices[k].hwId : null;
+        const dup = hw && this.devices.some((x, j) => x && j !== k && x.connected && x.hwId === hw);
+        return {
+          title: (d.label || "Light " + (k + 1)) + (hw ? " · " + hw : " · not connected") + (dup ? " · SAME LIGHT AS ANOTHER SLOT" : ""),
+          dot: { width: "8px", height: "8px", borderRadius: "50%", background: d.connected ? tints[k % tints.length] : "#3a414c", flex: "none" },
+          onFlash: () => this.identify(k), onWalk: () => this.toggleWalk(k), flashLabel: "Flash all",
+          walkLabel: st.walkOn && this.walking === k ? "Stop" : "Walk", walkStyle: pick(st.walkOn && this.walking === k),
+          strands: mine.map((i, n) => ({
+            label: "Strand " + (n + 1), sub: describe(st.sections[i]),
+            style: Object.assign(pick(i === st.calibSec), { display: "flex", justifyContent: "space-between", gap: "8px", flex: "1", minWidth: "0", textAlign: "left" }, i === st.calibSec ? { borderColor: tints[k % tints.length] } : {}),
+            onPick: () => this.setState({ calibSec: i }), onFlash: () => this.flashStrand(i),
+          })),
+          canAdd: mine.length < 2, onAdd: () => this.addSection(k),
+        };
+      }),
+      selTitle: "Strand " + (siblings.indexOf(st.calibSec) + 1) + " of " + ((st.devs[dev] || {}).label || "Light " + (dev + 1)),
+      lightBtns: st.devs.map((d, k) => ({ label: d.label || "Light " + (k + 1), style: pick(k === dev), onClick: () => this.setStrandLight(k) })),
+      hasPair: siblings.length === 2,
+      orderBtns: ["1st", "2nd"].map((label, n) => ({ label, style: pick(siblings[n] === st.calibSec), onClick: () => { if (siblings[n] !== st.calibSec) this.swapStrandOrder(); } })),
+      selDots: cs.length, onSelDots: (e) => this.setStrandDots(Number(e.target.value)),
+      selRuns: g.rows, onSelRuns: (e) => { const n = Number(e.target.value); if (n >= 1) this.setRows(n); },
+      cornerBtns: [["tl", "↖"], ["tr", "↗"], ["bl", "↙"], ["br", "↘"]].map(([c, label]) => ({ label, style: pick(wiring.corner === c), onClick: () => this.setStrandWiring({ corner: c }) })),
+      axisBtns: [[false, "Up / down"], [true, "Across"]].map(([v, label]) => ({ label, style: pick(wiring.across === v), onClick: () => this.setStrandWiring({ across: v }) })),
+      snakeBtns: [[true, "Zigzag"], [false, "Same way"]].map(([v, label]) => ({ label, style: pick(wiring.snake === v), onClick: () => this.setStrandWiring({ snake: v }) })),
+      rotateStrand: () => this.rotateStrand(), flipStrandH: () => this.flipStrand("h"), flipStrandV: () => this.flipStrand("v"),
+      canRemoveStrand: st.sections.length > 1, removeStrand: () => this.removeSection(st.calibSec),
+    };
+  }
+  libraryBindings(st) {
+    const lib = window.CG_LIBRARY || [];
+    const cats = [...new Set(lib.map((s) => s.category))];
+    const active = this.libraryScene(st.libActive);
+    const levels = active && active.speed ? window.CG.sceneSpeedLevels(active.speed) : 0;
+    const def = active && active.speed ? ((active.speed.find((p) => p.page === 0) || active.speed[0]).defaultIndex || 0) : 0;
+    const cur = st.libSpeed != null ? st.libSpeed : def;
+    return {
+      libCats: cats.map((c) => ({ label: c, style: this._btn(st.libCat === c), onClick: () => this.setState({ libCat: c }) })),
+      libScenes: lib.filter((s) => s.category === st.libCat).map((s) => ({ label: s.name, style: this._btn(st.libActive === s.name), onClick: () => this.playLibrary(s) })),
+      libRecolor: st.libRecolor,
+      onLibRecolor: (e) => this.setState({ libRecolor: e.target.checked }, () => { this._persist(); this.replayLibrary(); }),
+      libHasSpeed: levels > 1,
+      customScenes: this.CUSTOM_SCENES.map((c) => ({ label: c.label, style: this._btn(st.libActive === "custom:" + c.id), onClick: () => this.playLibrary(this.libraryScene("custom:" + c.id)) })),
+      customDirs: [["Forward", false], ["Backward", true]].map(([label, rev]) => ({ label, style: this._btn(st.customReverse === rev), onClick: () => this.setState({ customReverse: rev }, () => { this._persist(); if (String(this.state.libActive).startsWith("custom:")) this.replayLibrary(); }) })),
+      customSpeed: st.customSpeed, onCustomSpeed: (e) => this.setCustomSpeed(Number(e.target.value)),
+      sceneSteps: [["◂ Prev", -1], ["Next ▸", 1]].map(([label, d]) => ({ label, title: "Step through every custom and Govee scene", style: this._btn(false), onClick: () => this.stepScene(d) })),
+      libSpeeds: Array.from({ length: levels }, (_, i) => ({ label: String(i + 1), style: this._btn(cur === i), onClick: () => this.setState({ libSpeed: i }, () => this.replayLibrary()) })),
+    };
+  }
   startAnimation(id) {
+    if (this.state.libActive) this.setState({ libActive: null });
     if (this.walking != null) { this.walking = null; this.setState({ walkOn: false }); }
     this.stopEffectPreview();
     this.stopScenePreview();
@@ -1604,10 +2135,12 @@ class Component extends DCLogic {
     if (window.CG) window.CG.bleLogEvent("anim-start", { id });
     this.setState({ animationId: id });
     this.animFrame = 0;
+    this._animT0 = performance.now();
     if (!this.animRunning) { this.animRunning = true; this.runFrameLoop(); }
   }
   playFrames(frames) {
     if (!frames.length) return;
+    if (this.state.libActive) this.setState({ libActive: null });
     this.stopEffectPreview();
     if (window.CG) window.CG.bleLogEvent("anim-frames", { n: frames.length });
     this.playbackFrames = frames;
@@ -1670,10 +2203,10 @@ class Component extends DCLogic {
   // type 1, drifting dots for types 2/5. Preview-only: it never streams to the
   // device, which plays the real scene via replayScene. Colors are final (master
   // brightness baked in, matching the previewColors contract).
-  startScenePreview(scene) {
+  startScenePreview(scene, meta) {
     this.stopScenePreview();
     this.stopEffectPreview();
-    const meta = window.CG.decodeParametricScene(scene.pkts);
+    meta = meta || window.CG.decodeParametricScene(scene.pkts);
     if (!meta || !meta.palette.length) return false;
     this._scene = { meta, frame: 0 };
     const total = this.totalSegments(this.state.sections);
@@ -1775,6 +2308,31 @@ class Component extends DCLogic {
     const data = JSON.stringify({ app: "cloudgrid", scenes: this.state.scenes }, null, 2);
     const url = URL.createObjectURL(new Blob([data], { type: "application/json" }));
     const a = document.createElement("a"); a.href = url; a.download = "cloudgrid-scenes.json"; a.click(); URL.revokeObjectURL(url);
+  }
+  // The whole setup (calibration, light names, palette, saved scenes, and which
+  // Wi-Fi light each slot uses) as one file, so it moves between the Railway site
+  // and the local server, which the browser keeps as separate storage.
+  exportSetup() {
+    let settings = {};
+    try { settings = JSON.parse(localStorage.getItem("cloudgrid") || "{}"); } catch (e) {}
+    const lan = {};
+    this.state.devs.forEach((_, slot) => { const id = window.CG.GoveeDevice.knownLan(slot); if (id) lan[slot] = id; });
+    const data = JSON.stringify({ app: "cloudgrid-setup", settings, lan }, null, 2);
+    const url = URL.createObjectURL(new Blob([data], { type: "application/json" }));
+    const a = document.createElement("a"); a.href = url; a.download = "cloudgrid-setup.json"; a.click(); URL.revokeObjectURL(url);
+  }
+  importSetup(json) {
+    let parsed;
+    try { parsed = JSON.parse(json); } catch (e) { this.setState({ status: "Setup import: not JSON" }); return; }
+    const settings = parsed && parsed.settings;
+    if (!parsed || parsed.app !== "cloudgrid-setup" || !settings || !Array.isArray(settings.sections) || !settings.sections.length) {
+      this.setState({ status: "Setup import: not a CloudGrid setup file" }); return;
+    }
+    try {
+      localStorage.setItem("cloudgrid", JSON.stringify(settings));
+      for (const [slot, id] of Object.entries(parsed.lan || {})) if (typeof id === "string") localStorage.setItem(window.CG.GoveeDevice.lanKey(Number(slot)), id);
+    } catch (e) { this.setState({ status: "Setup import failed: " + e.message }); return; }
+    location.reload();
   }
   importScenes(json) {
     try {
@@ -2042,7 +2600,17 @@ class Component extends DCLogic {
     const dragGhost = st.tool === "select" ? "rgba(52,207,107,0.28)" : st.selected;
     const LIGHT_TINTS = ["#34cf6b", "#3b82f6", "#f59e0b", "#ec4899", "#a855f7", "#14b8a6"];
     const cs = st.sections[st.calibSec] || st.sections[0] || {};
-    const cl = window.CG.sectionGeom(cs); // calibrate-card geometry of the picked strand
+    // Calibration overlay: the picked strand outlined while a test pattern or
+    // dragging is on, and with the Wire path pattern every dot's wire number.
+    const calibrating = !!st.testPattern || st.layoutMode;
+    const wireNum = st.testPattern === "wire" ? [] : null;
+    let pickedFrom = 0, pickedTo = 0;
+    { let off = 0; st.sections.forEach((sec, i) => {
+      if (i === st.calibSec) { pickedFrom = off; pickedTo = off + sec.length; }
+      if (wireNum) { const rows = window.CG.sectionGeom(sec).rows; for (let q = 0; q < sec.length; q++) wireNum[off + q] = window.CG.localPhysical(q, sec, rows) + 1; }
+      off += sec.length;
+    }); }
+    const pickTint = LIGHT_TINTS[(cs.dev || 0) % LIGHT_TINTS.length];
     const cells = [];
     for (let k = 0; k < d.w * d.h; k++) {
       const vy = Math.floor(k / d.w), vx = k % d.w;
@@ -2067,8 +2635,9 @@ class Component extends DCLogic {
       if (exists && dragSet && dragSet.has(logical)) style = Object.assign({}, style, { background: dragGhost, boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.5)" });
       else if (exists && selSet && selSet.has(logical)) style = Object.assign({}, style, { boxShadow: "inset 0 0 0 2px rgba(52,207,107,0.85)" });
       const corner = blk && blk.x === vx && blk.y === vy;
+      if (calibrating && exists && logical >= pickedFrom && logical < pickedTo) style = Object.assign({}, style, { boxShadow: "inset 0 0 0 2px " + pickTint });
       cells.push({
-        idx: corner ? "S" + (blk.sec + 1) : logical, showIdx: corner || (exists && st.showIndices), style,
+        idx: wireNum && exists ? wireNum[logical] : corner ? "S" + (blk.sec + 1) : logical, showIdx: (wireNum && exists) || corner || (exists && st.showIndices), style,
         onDown: st.layoutMode ? ((e) => { if (e.button === 2) return; e.preventDefault(); this.layoutDown(vx, vy); }) : exists ? ((e) => {
           if (e.button === 2) return; e.preventDefault();
           const tool = this.state.tool;
@@ -2121,8 +2690,13 @@ class Component extends DCLogic {
       deviceLine: st.connected ? (st.devs.filter((d) => d.connected).length + " of " + st.devs.length + " lights connected") : "No lights connected",
       statusDot,
       lights: st.devs.map((d, i) => ({
-        label: "Light " + (i + 1),
-        name: d.connected ? (d.name || "Connected") : (st.sections.some((sec) => (sec.dev || 0) === i) ? "Not connected" : "Not connected · adds 88 cells"),
+        label: d.label || "Light " + (i + 1),
+        name: d.connected ? ((d.name || "Connected").replace(/^Govee_/, "") + (d.via === "wifi" ? " · Wi-Fi" : d.via === "bluetooth" ? " · Bluetooth" : "")) : (st.sections.some((sec) => (sec.dev || 0) === i) ? "Not connected" : "Not connected · adds 88 cells"),
+        onRename: () => this.renameLight(i),
+        onFlash: () => this.identify(i),
+        canUp: i > 0,
+        onUp: () => this.moveLightUp(i),
+        upStyle: Object.assign({}, chipBtnX, { padding: "3px 7px" }),
         dot: Object.assign({}, statusDot, { background: d.connected ? "#34cf6b" : "#5d6675", boxShadow: d.connected ? "0 0 7px #34cf6b" : "none" }),
         btnLabel: d.connected ? "Disconnect" : "Connect",
         canRemove: i > 0 && !d.connected,
@@ -2134,7 +2708,7 @@ class Component extends DCLogic {
       connectBtnSm: Object.assign({}, this._btn(false), { flex: 1, textAlign: "center", background: st.connected ? "#181c23" : "rgba(52,207,107,0.14)", color: st.connected ? "#cfd6e0" : "#7ee6a3", borderColor: st.connected ? "#262b33" : "rgba(52,207,107,0.5)" }),
       powerBtn: Object.assign({}, this._btn(st.connected && st.powered), { opacity: st.connected ? 1 : 0.45 }),
       pushBtn: Object.assign({}, btnPrimary, { textAlign: "center", opacity: st.connected ? 1 : 0.45 }),
-      mConnect: () => { const free = st.devs.findIndex((d) => !d.connected); if (free < 0) this.disconnect(); else this.connect(free); }, addLight: () => this.addLight(), mPower: () => this.powerToggle(), mPush: () => this.push(),
+      mConnect: () => { if (st.devs.every((d) => d.connected)) this.disconnect(); else this.connectAll(); }, addLight: () => this.addLight(), mPower: () => this.powerToggle(), mPush: () => this.push(),
       copyBleLog: () => this.copyBleLog(), downloadBleLog: () => this.downloadBleLog(), clearBleLog: () => this.clearBleLog(),
       fps: st.fps, onFps: (e) => this.setFps(parseFloat(e.target.value)),
       fpsHint: "Lower it if the lights skip; ~4 fps is the full-grid limit",
@@ -2152,14 +2726,16 @@ class Component extends DCLogic {
       mNew: () => { this.clear(); this.closeMenus(); },
       mSave: () => { this.setState({ expanded: Object.assign({}, this.state.expanded, { designs: true }), openMenu: null }); },
       mExport: () => { this.exportScenes(); this.closeMenus(); },
+      mExportSetup: () => { this.exportSetup(); this.closeMenus(); },
+      onImportSetup: async (e) => { const f = e.target.files && e.target.files[0]; if (f) this.importSetup(await f.text()); e.target.value = ""; this.closeMenus(); },
       mFill: () => { this.fillAll(); this.closeMenus(); },
       mClear: () => { this.clear(); this.closeMenus(); },
       mEraser: () => { this.setErasing(!st.erasing); this.closeMenus(); },
       mPalette: () => { this.setState({ paletteModal: true, openMenu: null }); },
       paletteModalOpen: st.paletteModal, closePaletteModal: () => this.setState({ paletteModal: false }), stopProp: (e) => e.stopPropagation(),
-      erMark: checkMark(st.erasing), ixMark: checkMark(st.showIndices), tpMark: checkMark(cl.transpose), fhMark: checkMark(cl.flipH), fvMark: checkMark(cl.flipV),
+      erMark: checkMark(st.erasing), ixMark: checkMark(st.showIndices),
       dbgMark: checkMark(st.debug), mDebug: () => this.toggleDebug(),
-      mIndices: () => this.toggleIndices(), mTranspose: () => { this.toggleTranspose(); this.closeMenus(); }, mFlipH: () => { this.toggleFlipH(); this.closeMenus(); }, mFlipV: () => { this.toggleFlipV(); this.closeMenus(); },
+      mIndices: () => this.toggleIndices(),
       // collapsible sections
       debug: st.debug,
       dbgStats: (() => {
@@ -2200,7 +2776,7 @@ class Component extends DCLogic {
       onCopyPalette: () => this.copyPalette(),
       onImportPalette: async (e) => { const f = e.target.files && e.target.files[0]; if (f) this.importPalette(await f.text()); e.target.value = ""; },
       // hover-help tooltips
-      tipOn: { patterns: tipFor("patterns"), effects: tipFor("effects"), animate: tipFor("animate"), media: tipFor("media"), ai: tipFor("ai"), calibrate: tipFor("calibrate") },
+      tipOn: { patterns: tipFor("patterns"), effects: tipFor("effects"), govee: tipFor("govee"), custom: tipFor("custom"), animate: tipFor("animate"), media: tipFor("media"), ai: tipFor("ai"), calibrate: tipFor("calibrate") },
       hideTip: () => this.hideTip(),
       helpIcon: { display: "inline-flex", alignItems: "center", justifyContent: "center", width: "14px", height: "14px", borderRadius: "50%", border: "1px solid #3a4250", color: "#8b94a3", fontSize: "9px", fontWeight: 700, fontStyle: "italic", fontFamily: "Georgia, 'Times New Roman', serif", cursor: "help", flex: "none", lineHeight: 1, userSelect: "none" },
       tipOpen: st.tip != null,
@@ -2237,6 +2813,7 @@ class Component extends DCLogic {
       stopAnim: () => this.stopAnimation(), animating: st.animationId != null,
       tests: this.TESTS.map((t) => ({ label: t.label, style: this._btn(false), onClick: () => this.runTest(t.id) })),
       markSkipHere: () => this.markSkipHere(),
+      ...this.libraryBindings(st),
       capturedScenes: (window.CG_SCENES || []).map((sc) => ({ label: sc.label, style: this._btn(false), onClick: () => this.playCapturedScene(sc) })),
       // import
       fits: ["contain", "cover", "stretch"].map((f) => ({ label: f, style: this._btn(st.fit === f), onClick: () => { this.setState({ fit: f }, () => this.resampleImage({ f })); } })),
@@ -2266,20 +2843,10 @@ class Component extends DCLogic {
       onImportScenes: async (e) => { const f = e.target.files && e.target.files[0]; if (f) this.importScenes(await f.text()); e.target.value = ""; },
       chipBtn, chipBtnX,
       // calibrate
-      rows: cl.rows, onRows: (e) => this.setRows(Number(e.target.value)),
-      transposeBtn: this._btn(cl.transpose), flipHBtn: this._btn(cl.flipH), flipVBtn: this._btn(cl.flipV),
-      calibSecs: st.sections.map((sec, i) => ({ label: "S" + (i + 1) + " · L" + ((sec.dev || 0) + 1), style: Object.assign({}, this._btn(i === st.calibSec, { fs: "11.5px", pad: "5px 9px" }), i === st.calibSec ? { borderColor: LIGHT_TINTS[(sec.dev || 0) % LIGHT_TINTS.length] } : {}), onPick: () => this.setState({ calibSec: i }) })),
-      calibTitle: "Calibrate · S" + (st.calibSec + 1) + " (Light " + ((cs.dev || 0) + 1) + ")",
-      lightX: cl.x, lightY: cl.y,
-      onLightX: (e) => this.setSecPos(st.calibSec, Number(e.target.value), cl.y), onLightY: (e) => this.setSecPos(st.calibSec, cl.x, Number(e.target.value)),
+      ...this.calibrateBindings(st, cs, LIGHT_TINTS),
+      addBtn: this._btn(false, { fs: "11.5px", pad: "5px 9px" }),
       nudgeL: () => this.nudgeSec(-1, 0), nudgeR: () => this.nudgeSec(1, 0), nudgeU: () => this.nudgeSec(0, -1), nudgeD: () => this.nudgeSec(0, 1),
-      layoutBtn: this._btn(st.layoutMode), toggleLayout: () => this.toggleLayoutMode(), layoutLabel: st.layoutMode ? "Done placing" : "Place strands (drag)",
-      identify: () => this.identify(cs.dev || 0), walk: () => this.toggleWalk(cs.dev || 0),
-      walkBtn: this._btn(st.walkOn), walkLabel: st.walkOn ? "Stop walk" : "Walk light " + ((cs.dev || 0) + 1),
-      identifyLabel: "Flash light " + ((cs.dev || 0) + 1),
-      nudgeBtn: this._btn(false, { fs: "12px", pad: "5px 9px" }),
-      addSection: () => this.addSection(), addBtn: this._btn(false, { fs: "11.5px", pad: "5px 9px" }),
-      sections: st.sections.map((s, i) => ({ num: i + 1, length: s.length, canRemove: st.sections.length > 1, revStyle: this._btn(s.reversed, { fs: "11.5px", pad: "5px 9px" }), snakeStyle: this._btn(s.serpentine, { fs: "11.5px", pad: "5px 9px" }), onLen: (e) => this.setSectionLength(i, Number(e.target.value)), devLabel: "Light " + ((s.dev || 0) + 1), devStyle: this._btn((s.dev || 0) > 0, { fs: "11.5px", pad: "5px 9px" }), onDev: () => this.toggleSectionDev(i), onReverse: () => this.toggleReverse(i), onSnake: () => this.toggleSerpentine(i), onRemove: () => this.removeSection(i) })),
+      layoutBtn: this._btn(st.layoutMode, { fs: "11.5px", pad: "5px 9px" }), toggleLayout: () => this.toggleLayoutMode(), layoutLabel: st.layoutMode ? "Done dragging" : "Drag strands on the canvas",
       // canvas
       cells, gridStyle, gridW: d.w, gridH: d.h, total: d.total, litCount,
       canvasViewport: (el) => { this._viewport = el; if (el && this._ro) { this._ro.observe(el); this._measure && this._measure(); } },

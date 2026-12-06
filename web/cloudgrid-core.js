@@ -186,18 +186,363 @@
     return { fmt: 0x02, type, speed, bright, bg, palette };
   }
 
+  // ---- scenes.ts -----------------------------------------------------------
+  // Govee's built-in scenes (Aurora, Fire, Wave…) are programs the controller
+  // runs itself. Each is a small parameter blob from Govee's scene library
+  // (web/govee-scenes.js), uploaded as an a3 stream of type 0x02 and started with
+  // 33 05 04 <scene code>, the way the Govee Home app does it (captured, and
+  // ScenesOp / MultiNewScenesControllerV2 in the decompiled app). Once sent, the
+  // light animates on its own: smooth, no frame streaming, no fps cap.
+  //
+  // The blob is [layerCount, {len, layer}...]. Each layer (ParamsV2.RgbICEffect
+  // in the app) is one effect running over an area of the strand:
+  //   area      [areaByte, areaMode, arg, arg]   where on the strand it runs
+  //   brights   [brightMode, n, n × 6 bytes]      brightness pulses (max, min, order, speed, …)
+  //   color     [mode, speed, duration, n, n × RGB]  the colors and how they change
+  //   moveIn    [move|order, offset, speed]       motion inside the area
+  //   moveAll   [move|order, offset, speed, priority]  motion of the area itself
+  const b64ToBytes = (s) => Array.from(atob(s), (c) => c.charCodeAt(0));
+
+  // Parse a scene blob into layers. Returns null unless every layer consumes
+  // exactly its declared length, so an unknown variant is never half-edited.
+  function parseSceneParam(bytes) {
+    try {
+      const n = bytes[0], layers = [];
+      let o = 1;
+      for (let li = 0; li < n; li++) {
+        const len = bytes[o], L = bytes.slice(o + 1, o + 1 + len);
+        if (L.length !== len) return null;
+        o += 1 + len;
+        const nb = L[5];
+        let i = 6;
+        const brights = [];
+        for (let k = 0; k < nb; k++, i += 6) brights.push(L.slice(i, i + 6));
+        const nc = L[i + 3];
+        const color = { mode: L[i], speed: L[i + 1], duration: L[i + 2], colors: [] };
+        i += 4;
+        for (let k = 0; k < nc; k++, i += 3) color.colors.push(L.slice(i, i + 3));
+        const moveIn = L.slice(i, i + 3), moveAll = L.slice(i + 3, i + 7);
+        if (i + 7 !== len || moveAll.length !== 4) return null;
+        layers.push({ head: L.slice(0, 5), brights, color, moveIn, moveAll });
+      }
+      return o === bytes.length ? layers : null;
+    } catch (e) { return null; }
+  }
+  function buildSceneParam(layers) {
+    const out = [layers.length];
+    for (const ly of layers) {
+      const L = ly.head.slice(0, 4).concat([ly.head[4], ly.brights.length]);
+      for (const b of ly.brights) L.push(...b);
+      L.push(ly.color.mode, ly.color.speed, ly.color.duration, ly.color.colors.length);
+      for (const c of ly.color.colors) L.push(...c);
+      L.push(...ly.moveIn, ...ly.moveAll);
+      out.push(L.length, ...L);
+    }
+    return out;
+  }
+  // Named view of a layer, and back, so recipes can be written as specs instead
+  // of bytes. Field names follow ParamsV2.RgbICEffect in the Govee app; what
+  // each value does on the strand is in docs/scene-recipes.md.
+  //   area:    { num, index, mode, a, b }  (mode 0/1: a,b are one 16-bit value)
+  //   flag:    byte 4 of the layer (unnamed in the app)
+  //   brights: [{ max, min, order, speed, e, f }]
+  //   color:   { reverse, type, speed, duration, colors: [[r,g,b]] }
+  //   moveIn:  { on, order, offset, speed }
+  //   moveAll: { on, order, offset, speed, priority }
+  function layerToSpec(ly) {
+    const [area, mode, a, b, flag] = ly.head;
+    return {
+      area: { num: area >> 4, index: area & 15, mode, a, b }, flag,
+      brights: ly.brights.map(([max, min, order, speed, e, f]) => ({ max, min, order, speed, e, f })),
+      color: { reverse: !!(ly.color.mode & 0x80), type: ly.color.mode & 0x0f, speed: ly.color.speed, duration: ly.color.duration, colors: ly.color.colors.map((c) => c.slice()) },
+      moveIn: { on: !!(ly.moveIn[0] >> 4), order: ly.moveIn[0] & 15, offset: ly.moveIn[1], speed: ly.moveIn[2] },
+      moveAll: { on: !!(ly.moveAll[0] >> 4), order: ly.moveAll[0] & 15, offset: ly.moveAll[1], speed: ly.moveAll[2], priority: ly.moveAll[3] },
+    };
+  }
+  function specToLayer(s) {
+    const ar = s.area || {}, c = s.color || {}, mi = s.moveIn || {}, ma = s.moveAll || {};
+    const B = (v, d) => (v == null ? d : v) & 0xff;
+    return {
+      head: [(B(ar.num, 0) & 15) << 4 | (B(ar.index, 0) & 15), B(ar.mode, 0), B(ar.a, 0), B(ar.b, 1), B(s.flag, 0)],
+      brights: (s.brights || [{}]).map((x) => [B(x.max, 255), B(x.min, 255), B(x.order, 0), B(x.speed, 0), B(x.e, 0), B(x.f, 0)]),
+      color: { mode: (c.reverse ? 0x80 : 0) | B(c.type, 0), speed: B(c.speed, 0), duration: B(c.duration, 0), colors: (c.colors || [[255, 255, 255]]).map((x) => x.map((v) => v & 0xff)) },
+      moveIn: [(mi.on ? 0x10 : 0) | B(mi.order, 0), B(mi.offset, 0), B(mi.speed, 0)],
+      moveAll: [(ma.on ? 0x10 : 0) | B(ma.order, 0), B(ma.offset, 0), B(ma.speed, 0), B(ma.priority, 0)],
+    };
+  }
+  // Custom scenes built from scratch. Each takes the colors ([r,g,b] list), a
+  // speed 1..100 and a direction, and returns layer specs (see specToLayer).
+  // The light plays each recipe on each of its strands. Speed bytes are steep
+  // near the top: for movement 200 ≈ 25 s a lap of a 45-dot strand and 240 ≈ 5 s;
+  // for brightness 200 ≈ 2 s fades and 215 ≈ ¼ s (measured on the ceiling).
+  const moveSpeed = (s) => Math.round(200 + (Math.max(1, Math.min(100, s)) / 100) * 52);
+  const fadeSpeed = (s) => Math.round(194 + (Math.max(1, Math.min(100, s)) / 100) * 24);
+  const dimRgb = (c, f) => c.map((v) => Math.round(v * f));
+  const mix = (a, b, f) => a.map((v, i) => Math.round(v + (b[i] - v) * f));
+  // Column fades (Rainbow, Wave). A panel is a strand snaking down and up 4
+  // columns of 11, so 4 segments are the 4 columns. Every column fades through
+  // the whole list, one entry behind its neighbour. The list is long (12) and its
+  // neighbours are close, so the columns sit just a little apart and the fade has
+  // no visible step; duration 0 means no hold on each colour.
+  const COLUMN_STEPS = 12;
+  const rainbowHues = (n) => Array.from({ length: n }, (_, i) => hexToRgb(hslHex(i / n, 1, 0.5)));
+  // The palette as a closed loop of n colours blended between neighbours, so a
+  // fade through it never jumps (two colours go A → B → A).
+  const smoothLoop = (cs, n) => Array.from({ length: n }, (_, i) => {
+    const x = (i * cs.length) / n, k = Math.floor(x);
+    return mix(cs[k % cs.length], cs[(k + 1) % cs.length], x - k);
+  });
+  const waveList = (cs) => smoothLoop(cs.length > 1 ? cs : [cs[0], dimRgb(cs[0], 0.15)], COLUMN_STEPS);
+  const colorSpeed = (s) => fadeSpeed(s) + 30;
+  const columnFade = (list, speed, reverse, priority) => ({ area: { mode: 0, a: 0, b: 4 }, brights: [{ max: 255, min: 255 }],
+    color: { reverse: !!reverse, type: 2, speed: colorSpeed(speed), duration: 0, colors: list }, moveAll: { priority: priority || 0 } });
+  // White dots popping on and off at random, drawn over the layers below.
+  const sparkleLayer = (speed, color) => ({ area: { mode: 2, a: 8, b: 4 }, brights: [{ max: 255, min: 0, order: 3, speed: fadeSpeed(speed) + 14, e: 2, f: 2 }],
+    color: { type: 0, colors: [color || [255, 255, 255]] }, moveAll: { priority: 2 } });
+  const FIREFLY = [[190, 255, 40], [255, 210, 40], [120, 255, 70]];
+  const OCEAN = [[0, 40, 255], [0, 150, 255], [0, 230, 210], [0, 90, 255]];
+  const SCENE_RECIPES = {
+    // A 10-dot comet, bright head and fading tail, travelling the strand.
+    // Backward flips the start, the fade and the direction, as the app's Meteor does.
+    comet(colors, { speed, reverse }) {
+      return [{ area: { num: 2, index: reverse ? 9 : 0, mode: 1, a: 0, b: 10 }, flag: 2,
+        brights: [{ max: 255, min: 8, order: reverse ? 0 : 2 }],
+        color: { type: 2, colors: colors.slice(0, 3) },
+        moveAll: { on: true, order: reverse ? 2 : 0, offset: 0, speed: moveSpeed(speed) } }];
+    },
+    // Random dots fading in and out over a dim wash of the first color.
+    twinkle(colors, { speed }) {
+      const stars = colors.length > 1 ? colors.slice(1) : [[255, 255, 255]];
+      return [
+        { area: { mode: 0, a: 0, b: 1 }, brights: [{ max: 60, min: 60 }], color: { type: 0, colors: [colors[0]] }, moveAll: { priority: 1 } },
+        { area: { mode: 2, a: 6, b: 3 }, brights: [{ max: 255, min: 0, order: 3, speed: fadeSpeed(speed), e: 5, f: 5 }],
+          color: { type: 1, colors: stars }, moveAll: { priority: 2 } },
+      ];
+    },
+    // Blocks of each color, end to end, rotating along the strand.
+    chase(colors, { speed, reverse }) {
+      return [{ area: { mode: 0, a: 0, b: Math.max(2, colors.length * 2) }, brights: [{ max: 255, min: 255 }],
+        color: { type: 2, colors }, moveAll: { on: true, order: reverse ? 2 : 0, offset: 0, speed: moveSpeed(speed) } }];
+    },
+    // The colors blended into each other along the strand, with every segment
+    // fading on through the list over time. Like Aurora, the smoothness comes
+    // from color change in place; moving the dots instead shows each step.
+    flow(colors, { speed, reverse }) {
+      const cs = colors.length > 1 ? colors : [colors[0], dimRgb(colors[0], 0.15)];
+      return [{ area: { mode: 0, a: 0, b: cs.length }, brights: [{ max: 255, min: 255 }],
+        color: { reverse: !!reverse, type: 3, speed: colorSpeed(speed), duration: 20, colors: cs } }];
+    },
+    // The full spectrum rolling across the columns: each column fades through
+    // every hue, a twelfth of the wheel behind its neighbour. Ignores the design.
+    rainbow(_colors, { speed, reverse, steps }) {
+      return [columnFade(rainbowHues(steps || COLUMN_STEPS), speed, reverse)];
+    },
+    // The same rolling fade in the design's colours.
+    wave(colors, { speed, reverse }) {
+      return [columnFade(waveList(colors), speed, reverse)];
+    },
+    // The whole strand breathing between bright and dark, one color per segment.
+    breathe(colors, { speed }) {
+      return [{ area: { mode: 0, a: 0, b: colors.length }, brights: [{ max: 255, min: 10, order: 1, speed: fadeSpeed(speed), e: 5, f: 5 }],
+        color: { type: 2, colors } }];
+    },
+    // White glints popping over a dim, still gradient of the design's colours.
+    sparkle(colors, { speed }) {
+      const cs = colors.length > 1 ? colors : [colors[0], colors[0]];
+      return [{ area: { mode: 0, a: 0, b: cs.length }, brights: [{ max: 90, min: 90 }], color: { type: 3, colors: cs }, moveAll: { priority: 1 } },
+        sparkleLayer(speed)];
+    },
+    // Rainbow with white glints over it.
+    rainbowSparkle(_colors, { speed, reverse, steps }) {
+      return [columnFade(rainbowHues(steps || COLUMN_STEPS), speed, reverse, 1), sparkleLayer(speed)];
+    },
+    // Many random dots in every hue fading in and out over black.
+    confetti(_colors, { speed }) {
+      return [{ area: { mode: 2, a: 14, b: 8 }, brights: [{ max: 255, min: 0, order: 3, speed: fadeSpeed(speed), e: 5, f: 5 }],
+        color: { type: 1, colors: rainbowHues(7) } }];
+    },
+    // A few warm green-yellow dots slowly glowing up and fading in the dark.
+    fireflies(_colors, { speed }) {
+      return [{ area: { mode: 2, a: 5, b: 2 }, brights: [{ max: 255, min: 0, order: 3, speed: fadeSpeed(speed) - 8, e: 10, f: 30 }],
+        color: { type: 1, colors: FIREFLY } }];
+    },
+    // Theatre lights: runs of 2 lit dots and 2 dark marching along the strand,
+    // the lit dots taking the design's colours in turn.
+    marquee(colors, { speed, reverse }) {
+      return [{ area: { mode: 3, a: 2, b: 2 }, brights: [{ max: 255, min: 255 }],
+        color: { type: colors.length > 1 ? 1 : 0, colors },
+        moveAll: { on: true, order: reverse ? 2 : 0, offset: 0, speed: moveSpeed(speed) } }];
+    },
+    // Blues and teals rolling across the columns with white glints.
+    ocean(_colors, { speed, reverse }) {
+      return [columnFade(smoothLoop(OCEAN, COLUMN_STEPS), speed, reverse, 1), sparkleLayer(speed)];
+    },
+  };
+  // Emulate one strand of a custom recipe at time `t` seconds, for the grid
+  // preview: [r,g,b] per dot from the strand's start, or null when unknown. The
+  // motion follows each recipe's layers; timing is fitted to what was seen on
+  // the ceiling (moves: 200 ≈ 1.1 s a step, 240 ≈ 0.22 s; fades: 200 ≈ 2 s,
+  // 215 ≈ ¼ s), so the shapes are right and the pace is approximate.
+  const stepSec = (sp) => 0.00625 * Math.pow(Math.max(1, 256 - sp), 1.285);
+  const rampSec = (sp) => 2 * Math.pow(8, (200 - sp) / 15);
+  // Random dots that fade up and down: `groups` staggered sets of `count` dots,
+  // each set re-picked every cycle, as area mode 2 does.
+  function randomDots(out, len, t, cycle, count, cs, groups) {
+    for (let g = 0; g < groups; g++) {
+      const tt = t + (g * cycle) / groups, c = Math.floor(tt / cycle), f = Math.sin(Math.PI * ((tt % cycle) / cycle));
+      let seed = ((c * 31 + g) * 2654435761) >>> 0;
+      const rnd = () => ((seed = (seed * 1103515245 + 12345) >>> 0) / 4294967296);
+      for (let k = 0; k < count; k++) { const p = Math.floor(rnd() * len), col = cs[Math.floor(rnd() * cs.length)]; out[p] = mix(out[p], col, f); }
+    }
+  }
+  // A column fade: every column (a quarter of the strand) fades through `list`,
+  // one entry behind its neighbour.
+  function columnPreview(out, len, list, speed, reverse, t) {
+    const n = list.length, period = 0.06 * (256 - colorSpeed(speed)) + 0.4, ph = (t / period) * (reverse ? -1 : 1);
+    for (let i = 0; i < len; i++) {
+      const x = ph + Math.floor((i * 4) / len), k = Math.floor(x);
+      out[i] = mix(list[((k % n) + n) % n], list[(((k + 1) % n) + n) % n], x - k);
+    }
+  }
+  const sparkleCycle = (speed) => 2 * rampSec(fadeSpeed(speed) + 14) + 0.15;
+  function previewRecipe(id, colors, opts, len, t) {
+    if (!colors || !colors.length || len < 1) return null;
+    const { speed = 50, reverse = false, steps = COLUMN_STEPS } = opts || {};
+    const out = Array.from({ length: len }, () => [0, 0, 0]);
+    const at = (i) => (reverse ? len - 1 - i : i); // strand position from the moving end
+    if (id === "comet") {
+      const cs = colors.slice(0, 3), n = 10, step = Math.floor(t / stepSec(moveSpeed(speed)));
+      for (let k = 0; k < n; k++) { // k = 0 tail … n-1 head
+        const c = cs[Math.min(cs.length - 1, Math.floor((k * cs.length) / n))];
+        const pos = (((step + k) % len) + len) % len;
+        out[at(pos)] = dimRgb(c, (8 + ((255 - 8) * k) / (n - 1)) / 255);
+      }
+    } else if (id === "chase") {
+      const segs = Math.max(2, colors.length * 2), shift = Math.floor(t / stepSec(moveSpeed(speed)));
+      for (let i = 0; i < len; i++) out[at((i + shift) % len)] = colors[Math.floor((i * segs) / len) % colors.length];
+    } else if (id === "marquee") {
+      const shift = Math.floor(t / stepSec(moveSpeed(speed)));
+      for (let i = 0; i < len; i++) if (i % 4 < 2) out[at((i + shift) % len)] = colors[Math.floor(i / 4) % colors.length];
+    } else if (id === "flow") {
+      const cs = colors.length > 1 ? colors : [colors[0], dimRgb(colors[0], 0.15)];
+      const n = cs.length, period = 0.06 * (256 - colorSpeed(speed)) + 0.4;
+      const ph = (t / period) * (reverse ? -1 : 1);
+      const colorAt = (seg) => { const x = ph + seg, i = Math.floor(x); return mix(cs[((i % n) + n) % n], cs[(((i + 1) % n) + n) % n], x - i); };
+      for (let i = 0; i < len; i++) { const x = (i * n) / len, s = Math.floor(x); out[i] = mix(colorAt(s), colorAt(s + 1), x - s); }
+    } else if (id === "rainbow" || id === "rainbowSparkle") {
+      columnPreview(out, len, rainbowHues(steps), speed, reverse, t);
+      if (id === "rainbowSparkle") randomDots(out, len, t, sparkleCycle(speed), 3, [[255, 255, 255]], 2);
+    } else if (id === "wave") {
+      columnPreview(out, len, waveList(colors), speed, reverse, t);
+    } else if (id === "ocean") {
+      columnPreview(out, len, smoothLoop(OCEAN, COLUMN_STEPS), speed, reverse, t);
+      randomDots(out, len, t, sparkleCycle(speed), 3, [[255, 255, 255]], 2);
+    } else if (id === "sparkle") {
+      const cs = colors.length > 1 ? colors : [colors[0], colors[0]], n = cs.length;
+      for (let i = 0; i < len; i++) { const x = (i * (n - 1)) / Math.max(1, len - 1), k = Math.min(n - 2, Math.floor(x)); out[i] = dimRgb(n > 1 ? mix(cs[k], cs[k + 1], x - k) : cs[0], 90 / 255); }
+      randomDots(out, len, t, sparkleCycle(speed), 3, [[255, 255, 255]], 2);
+    } else if (id === "confetti") {
+      randomDots(out, len, t, 2 * rampSec(fadeSpeed(speed)) + 0.2, 5, rainbowHues(7), 2);
+    } else if (id === "fireflies") {
+      randomDots(out, len, t, 2 * rampSec(fadeSpeed(speed) - 8) + 1, 2, FIREFLY, 2);
+    } else if (id === "breathe") {
+      const r = rampSec(fadeSpeed(speed)), f = (0.04 + 0.96 * (0.5 + 0.5 * Math.cos((2 * Math.PI * t) / (2 * r))));
+      for (let i = 0; i < len; i++) out[i] = dimRgb(colors[Math.floor((i * colors.length) / len)], f);
+    } else if (id === "twinkle") {
+      const stars = colors.length > 1 ? colors.slice(1) : [[255, 255, 255]];
+      const bg = dimRgb(colors[0], 60 / 255), cycle = 2 * rampSec(fadeSpeed(speed)) + 0.2;
+      for (let i = 0; i < len; i++) out[i] = bg;
+      const c = Math.floor(t / cycle), f = Math.sin(Math.PI * ((t % cycle) / cycle));
+      let seed = (c * 2654435761) >>> 0;
+      const rnd = () => ((seed = (seed * 1103515245 + 12345) >>> 0) / 4294967296);
+      const count = 3 + Math.floor(rnd() * 4);
+      for (let k = 0; k < count; k++) { const p = Math.floor(rnd() * len); out[p] = mix(bg, stars[k % stars.length], f); }
+    } else return null;
+    return out;
+  }
+  function buildRecipe(id, colors, opts) {
+    const r = SCENE_RECIPES[id];
+    if (!r || !colors || !colors.length) return null;
+    return r(colors, opts || {}).map(specToLayer);
+  }
+  // Swap a scene's colors for `palette` ([r,g,b] list). Black stays black (it is
+  // a gap in the effect) and near-greys like white sparkles stay as they are;
+  // every other distinct color takes the next palette color, scaled to the
+  // original's brightness so dim glow layers stay dim.
+  function recolorScene(layers, palette) {
+    if (!palette || !palette.length) return layers;
+    const map = new Map();
+    const out = layers.map((ly) => ({ ...ly, color: { ...ly.color, colors: ly.color.colors.map((c) => {
+      const mx = Math.max(c[0], c[1], c[2]), mn = Math.min(c[0], c[1], c[2]);
+      if (mx < 8 || (mx - mn) / mx < 0.2) return c;
+      const key = c.join(",");
+      if (!map.has(key)) map.set(key, palette[map.size % palette.length]);
+      const p = map.get(key), pm = Math.max(p[0], p[1], p[2]) || 1;
+      return p.map((v) => Math.round((v * mx) / pm));
+    }) } }));
+    return out;
+  }
+  // Apply one of a scene's speed levels. `config` is the library's speedInfo
+  // config (one entry per layer "page"): color → color speed, moveIn / moveAll →
+  // motion speeds, bright → a brightness pulse's speed. Mirrors SceneSpeedM.
+  function sceneSpeedLevels(config) {
+    let n = 0;
+    for (const p of config || []) for (const k of ["color", "moveIn", "moveAll"]) if (p[k]) n = Math.max(n, p[k].length);
+    for (const p of config || []) for (const b of p.bright || []) n = Math.max(n, (b.brightValue || []).length);
+    return n;
+  }
+  function setSceneSpeed(layers, config, index) {
+    return layers.map((ly, page) => {
+      const p = (config || []).find((c) => c.page === page);
+      if (!p) return ly;
+      const pick = (arr) => (arr && arr.length ? arr[Math.min(index, arr.length - 1)] : null);
+      const next = { ...ly, color: { ...ly.color }, moveIn: ly.moveIn.slice(), moveAll: ly.moveAll.slice(), brights: ly.brights.map((b) => b.slice()) };
+      if (pick(p.color) != null) next.color.speed = pick(p.color);
+      if (pick(p.moveIn) != null) next.moveIn[2] = pick(p.moveIn);
+      if (pick(p.moveAll) != null) next.moveAll[2] = pick(p.moveAll);
+      for (const b of p.bright || []) {
+        const v = pick(b.brightValue), bi = Number(b.brightPage);
+        if (v != null && next.brights[bi]) next.brights[bi][3] = v;
+      }
+      return next;
+    });
+  }
+  // a3 stream for a scene blob: [01, packetCount, 02, ...blob], 17 bytes a packet.
+  function buildSceneParamLeadings(bytes) {
+    const payload = [0x01, 0x00, 0x02].concat(bytes);
+    const total = Math.max(2, Math.ceil(payload.length / 17));
+    payload[1] = total;
+    const packets = [];
+    for (let i = 0; i < total; i++) {
+      const chunk = payload.slice(i * 17, i * 17 + 17);
+      while (chunk.length < 17) chunk.push(0);
+      packets.push([0xa3, i === total - 1 ? 0xff : i].concat(chunk));
+    }
+    return packets;
+  }
+  const sceneModePacket = (code) => [0x33, 0x05, 0x04, code & 0xff, (code >> 8) & 0xff];
+
   // ---- ble.ts --------------------------------------------------------------
   const SERVICE = "00010203-0405-0607-0809-0a0b0c0d1910";
   const WRITE_CHAR = "00010203-0405-0607-0809-0a0b0c0d2b11";
   const LAST_DEVICE_KEY = "cloudgrid-device-id";
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-  // One instance per physical controller. `slot` (0 or 1) picks which
-  // remembered-device key this instance owns; slot 0 keeps the original key so
-  // an existing single-light setup reconnects exactly as before.
+  const LAN_DEVICE_KEY = "cloudgrid-lan";
+  const b64 = (u8) => btoa(String.fromCharCode.apply(null, u8));
+
+  // One instance per physical controller. `slot` picks which remembered-device
+  // keys this instance owns; slot 0 keeps the original key so an existing
+  // single-light setup reconnects exactly as before.
+  //
+  // Two transports, same packets. Wi-Fi (`lan`) goes through the local Bun
+  // server's UDP relay (server/lan.ts) and sends a whole scene as one datagram;
+  // Bluetooth (`writeChar`) writes 20-byte packets one at a time. Wi-Fi wins when
+  // both are up; a failed Wi-Fi write falls back to an open Bluetooth link.
   class GoveeDevice {
     constructor(slot) {
       this.slot = slot || 0;
+      this.lan = null; // { ip, device, sku, ble } from /api/lan/scan
       this.device = null;
       this.writeChar = null;
       this.keepAlive = null;
@@ -210,10 +555,66 @@
       this._onGattDisconnect = null; // bound listener, removed before re-adding
     }
     get connected() {
-      return !!this.writeChar;
+      return !!this.lan || !!this.writeChar;
+    }
+    get transport() {
+      return this.lan ? "wifi" : this.writeChar ? "bluetooth" : null;
     }
     get name() {
-      return (this.device && this.device.name) || "(unknown)";
+      if (this.device && this.device.name) return this.device.name;
+      return this.lan ? "Govee_" + this.lan.sku + "_" + this.lan.ble : "(unknown)";
+    }
+    // The 4 hex digits both transports share: the end of the Bluetooth name
+    // (Govee_H703B_642D) and of the LAN device id. Used to stop two slots from
+    // driving the same light over different links.
+    get hwId() {
+      if (this.lan) return this.lan.ble;
+      const m = this.device && /_([0-9A-F]{4})$/i.exec(this.device.name || "");
+      return m ? m[1].toUpperCase() : null;
+    }
+    // The H703 lights the local server can reach over Wi-Fi; [] when there is
+    // no relay (Railway, or the server isn't running locally).
+    static async scanLan() {
+      try {
+        const r = await fetch("/api/lan/scan");
+        if (!r.ok) return [];
+        return (await r.json()).lights || [];
+      } catch (e) { return []; }
+    }
+    static lanKey(slot) { return LAN_DEVICE_KEY + "-" + (slot || 0); }
+    static knownLan(slot) {
+      try { return localStorage.getItem(GoveeDevice.lanKey(slot)); } catch (e) { return null; }
+    }
+    // Bind this slot to a light found by scanLan, after the light answers a
+    // status request (so a stale scan entry can't count as connected).
+    async connectLan(light) {
+      const r = await fetch("/api/lan/status", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ip: light.ip }) });
+      if (!r.ok) throw new Error("Light " + light.ble + " didn't answer over Wi-Fi");
+      this.lan = light;
+      this._wantDisconnect = false;
+      try { localStorage.setItem(GoveeDevice.lanKey(this.slot), light.device); } catch (e) {}
+      bleLogEvent("wifi-attach", { ip: light.ip, id: light.ble });
+    }
+    async _lanSend(leadings) {
+      const command = leadings.map((l) => b64(buildPacket(l)));
+      const r = await fetch("/api/lan/send", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ip: this.lan.ip, command }) });
+      if (!r.ok) throw new Error("Wi-Fi relay: " + ((await r.json().catch(() => ({}))).error || r.status));
+    }
+    // Every write goes through here: Wi-Fi first, then the Bluetooth link if
+    // one is open. `leadings` are 19-byte leads (buildPacket adds the checksum).
+    async _write(leadings) {
+      if (this.lan) {
+        try { await this._lanSend(leadings); return "wifi"; }
+        catch (e) {
+          bleLogEvent("wifi-error", { err: String((e && e.message) || e).slice(0, 80) });
+          if (!this.writeChar) throw e;
+        }
+      }
+      for (let i = 0; i < leadings.length; i++) {
+        await this.send(leadings[i]);
+        if (i < leadings.length - 1) await sleep(10);
+      }
+      return "bluetooth";
     }
     // Whether silent reconnect-on-load is even possible here. Brave and other
     // browsers lack getDevices(), so the UI can hint instead of failing silently.
@@ -308,10 +709,12 @@
     }
     disconnect() {
       this._wantDisconnect = true;
+      this.lan = null;
       this.stopKeepAlive();
       if (this.device && this.device.gatt) this.device.gatt.disconnect();
       this.writeChar = null;
     }
+    // One Bluetooth packet, queued behind any write in flight.
     send(leading) {
       const run = this.chain.then(() => this.rawWrite(leading));
       this.chain = run.catch(() => {});
@@ -332,10 +735,10 @@
       }
     }
     async powerOn() {
-      await this.send([0x33, 0x01, 0x01]);
+      await this._write([[0x33, 0x01, 0x01]]);
     }
     async powerOff() {
-      await this.send([0x33, 0x01, 0x00]);
+      await this._write([[0x33, 0x01, 0x00]]);
     }
     async setScene(entries, opts) {
       const leadings = buildSceneLeadings(entries, opts);
@@ -343,14 +746,10 @@
       bleLogEvent("scene-start", { pkts: leadings.length, segs: entries.length });
       this._sceneBusy = true;
       try {
-        for (const leading of leadings) {
-          await this.send(leading);
-          await sleep(10);
-        }
-        await this.send(COMMIT);
+        const via = await this._write(leadings.concat([COMMIT]));
         const ms = Date.now() - startT;
         bleRateSample(ms, leadings.length);
-        bleLogEvent("scene-end", { ms });
+        bleLogEvent("scene-end", { ms, via });
       } catch (e) {
         bleLogEvent("scene-error", { ms: Date.now() - startT, err: String((e && e.message) || e).slice(0, 80) });
         throw e;
@@ -362,25 +761,28 @@
     // (the same leading bytes the official app sent), then the commit. The
     // controller animates it itself, so this gives smooth, persistent motion
     // with no per-frame streaming. `pkts` is an array of 19-byte leadings.
-    async replayScene(pkts) {
+    // `start` is the packet that switches the light to it: the DIY commit for
+    // captured streams, or 33 05 04 <code> for a library scene.
+    async replayScene(pkts, start) {
       const startT = Date.now();
       bleLogEvent("scene-start", { pkts: pkts.length, segs: 0 });
       this._sceneBusy = true;
       try {
-        for (const p of pkts) {
-          await this.send(p);
-          await sleep(10);
-        }
-        await this.send(COMMIT);
+        const via = await this._write(pkts.concat([start || COMMIT]));
         const ms = Date.now() - startT;
         bleRateSample(ms, pkts.length);
-        bleLogEvent("scene-end", { ms });
+        bleLogEvent("scene-end", { ms, via });
       } catch (e) {
         bleLogEvent("scene-error", { ms: Date.now() - startT, err: String((e && e.message) || e).slice(0, 80) });
         throw e;
       } finally {
         this._sceneBusy = false;
       }
+    }
+    // Play a Govee library scene: upload its blob (if it has one; firmware
+    // scenes like Sunrise are just the code) and start it by scene code.
+    async playLibraryScene(code, bytes) {
+      await this.replayScene(bytes && bytes.length ? buildSceneParamLeadings(bytes) : [], sceneModePacket(code));
     }
     startKeepAlive() {
       this.stopKeepAlive();
@@ -528,8 +930,12 @@
   }
   function localPhysical(p, s, rows) {
     if (s.serpentine && rows > 0) {
-      const run = Math.floor(p / rows); const pos = p % rows;
-      if (run % 2 === 1) p = run * rows + (rows - 1 - pos);
+      // A zigzag reverses every other run. The last run can be shorter than the
+      // rest (45 dots at 4 a run), so reverse within its own length; using the
+      // full run length sent its dots past the end of the strand.
+      const run = Math.floor(p / rows), pos = p % rows;
+      const runLen = Math.min(rows, s.length - run * rows);
+      if (run % 2 === 1) p = run * rows + (runLen - 1 - pos);
     }
     if (s.reversed) p = s.length - 1 - p;
     return p;
@@ -583,6 +989,54 @@
     const g = Object.assign({}, DEFAULT_GEOM);
     for (const k of Object.keys(DEFAULT_GEOM)) if (sec[k] != null) g[k] = sec[k];
     return g;
+  }
+  // ---- strand wiring, the way LED tools describe it -------------------------
+  // WLED and xLights describe a panel by where its first LED is, whether runs go
+  // up/down or across, and whether it zigzags. These helpers translate between
+  // that and the stored fields (rows = dots per run, transpose/flipH/flipV), so
+  // the Calibrate card has exactly one control per physical fact.
+  //
+  // Block-local cell {x, y} of every dot, in wire order (the order the
+  // controller numbers them).
+  function strandCells(sec) {
+    const g = sectionGeom(sec), rows = Math.max(1, g.rows | 0);
+    const block = layoutBlocks([Object.assign({}, sec, { x: 0, y: 0 })])[0];
+    const cells = new Array(sec.length);
+    for (let p = 0; p < sec.length; p++) {
+      const c = logicalToCanvas(p, [block]);
+      cells[localPhysical(p, sec, rows)] = { x: c.vx, y: c.vy };
+    }
+    return { cells, w: block.w, h: block.h };
+  }
+  // { corner: "tl"|"tr"|"bl"|"br", across, snake } as seen on the canvas.
+  function strandWiring(sec) {
+    const { cells, w, h } = strandCells(sec);
+    const a = cells[0] || { x: 0, y: 0 }, b = cells[1] || a;
+    const corner = (a.y > (h - 1) / 2 ? "b" : "t") + (a.x > (w - 1) / 2 ? "r" : "l");
+    return { corner, across: b.y === a.y && b.x !== a.x, snake: !!sec.serpentine };
+  }
+  // Fields for a wiring choice. Runs go down columns from the top-left unless
+  // transposed (across rows); the flips move the first dot to its corner.
+  function wiringFields(corner, across, snake) {
+    return { transpose: !!across, flipH: corner[1] === "r", flipV: corner[0] === "b", serpentine: !!snake, reversed: false };
+  }
+  // Older saves also used `reversed`, which describes the same wirings a second
+  // way. Rewrite such a strand to the one-way form when an exact equivalent
+  // exists (same dot in every cell), so the card's controls read true.
+  function canonicalStrand(sec) {
+    if (!sec.reversed) return sec;
+    const want = JSON.stringify(strandCells(sec).cells);
+    for (const corner of ["tl", "tr", "bl", "br"]) for (const across of [false, true]) {
+      const cand = Object.assign({}, sec, wiringFields(corner, across, sec.serpentine));
+      if (JSON.stringify(strandCells(cand).cells) === want) return cand;
+    }
+    return sec;
+  }
+  // The whole strand turned 90° clockwise on the canvas: its top edge becomes
+  // its right edge, wiring and all.
+  function rotateStrand(sec) {
+    const g = sectionGeom(sec);
+    return Object.assign({}, sec, { transpose: !g.transpose, flipH: !g.flipV, flipV: !!g.flipH });
   }
   // Stable regroup so every light's sections are contiguous, in light order.
   function sectionsGroupedByDev(sections) {
@@ -710,7 +1164,9 @@
 
   window.CG = {
     GoveeDevice, buildSceneLeadings, decodeSceneLeadings, decodeParametricScene, buildPacket, COMMIT, sampleSource,
+    b64ToBytes, parseSceneParam, buildSceneParam, layerToSpec, specToLayer, buildRecipe, previewRecipe, recolorScene, sceneSpeedLevels, setSceneSpeed, buildSceneParamLeadings, sceneModePacket,
     hexToRgb, hslHex, dim, lerpHex, decomposeColor, hueRotate,
+    strandCells, strandWiring, wiringFields, canonicalStrand, rotateStrand,
     totalSegments, gridWidth, gridDims, visualToLogical, localPhysical, logicalToPhysical, sectionOfLogical, deviceLayout, splitScenes, sectionsGroupedByDev, sectionGeom, layoutBlocks, canvasDims, blockAt, canvasToLogical, logicalToCanvas,
     nearestPalette, snapColors, shapeCells,
     bleLog: bleLogText, bleLogClear, bleLogEvent, bleRate,

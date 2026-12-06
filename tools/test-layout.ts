@@ -130,5 +130,32 @@ for (let iter = 0; iter < 1000; iter++) {
   }
   check(eq, "single section at origin == legacy visualToLogical");
 }
+// ---- strand wiring (the Calibrate card's first dot / runs / zigzag) ----------
+{
+  const W = (globalThis as any).CG;
+  const same = (a: any, b: any) => JSON.stringify(a) === JSON.stringify(b);
+  for (const length of [44, 45, 11, 7]) for (const rows of [11, 4, 1, 45]) for (const corner of ["tl", "tr", "bl", "br"]) for (const across of [false, true]) for (const snake of [false, true]) {
+    const sec = { length, rows, ...W.wiringFields(corner, across, snake) };
+    const w = W.strandWiring(sec), tag = `${length}/${rows} ${corner} ${across ? "across" : "down"} ${snake ? "zigzag" : "same"}`;
+    // A single run, or a single dot, has no direction to report.
+    if (length > 1 && rows > 1 && length > rows) check(w.corner === corner && w.across === across && w.snake === snake, "wiring reads back: " + tag);
+    const { cells } = W.strandCells(sec);
+    check(new Set(cells.map((c: any) => c.x + "," + c.y)).size === length, "every dot has its own cell: " + tag);
+    let r: any = sec; for (let k = 0; k < 4; k++) r = W.rotateStrand(r);
+    check(same(W.strandCells(r).cells, cells), "four rotations are the identity: " + tag);
+    const once = W.strandCells(W.rotateStrand(sec));
+    check(same(cells.map((c: any) => ({ x: once.w - 1 - c.y, y: c.x })), once.cells), "rotate turns every dot 90° clockwise: " + tag);
+  }
+  // Older `reversed` saves convert to the one-way form with every dot in place.
+  let converted = 0, kept = 0;
+  for (const length of [44, 45, 22]) for (const rows of [11, 4]) for (const serpentine of [false, true]) for (const transpose of [false, true]) for (const flipH of [false, true]) for (const flipV of [false, true]) {
+    const sec = { length, rows, serpentine, transpose, flipH, flipV, reversed: true };
+    const c = W.canonicalStrand(sec);
+    check(same(W.strandCells(c).cells, W.strandCells(sec).cells), `canonical keeps every dot: ${length}/${rows} s${+serpentine} t${+transpose} h${+flipH} v${+flipV}`);
+    if (c.reversed) kept++; else converted++;
+  }
+  check(converted > 0, "full panels convert from reversed");
+  console.log(`  wiring: ${converted} reversed layouts converted, ${kept} kept as-is (partial last run)`);
+}
 console.log(`layout tests: ${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);
