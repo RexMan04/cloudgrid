@@ -27,9 +27,18 @@ export function isPrivateIp(ip: string): boolean {
 }
 
 type Udp = Bun.udp.Socket<"buffer">;
+// A send to a light that is off or gone can come back as ICMP "port
+// unreachable", which Bun raises on the socket as ECONNREFUSED. Without an
+// error handler that is an uncaught exception and kills the whole server, so
+// log it and keep going: UDP sends are fire-and-forget anyway.
+// Bun 1.3 passes the error first, despite the typings, so take whichever argument is an Error.
+const onUdpError = (...args: unknown[]) => {
+  const err = args.find((a) => a instanceof Error) as (Error & { code?: string }) | undefined;
+  console.warn("Wi-Fi relay:", err ? err.code || err.message : "socket error");
+};
 let tx: Udp | null = null;
 async function sender(): Promise<Udp> {
-  tx ??= await Bun.udpSocket({});
+  tx ??= await Bun.udpSocket({ socket: { error: onUdpError } });
   return tx;
 }
 
@@ -47,6 +56,7 @@ async function listen() {
         try { msg = JSON.parse(buf.toString()).msg; } catch { return; }
         for (const h of handlers) h(msg, from);
       },
+      error: onUdpError,
     },
   });
 }
